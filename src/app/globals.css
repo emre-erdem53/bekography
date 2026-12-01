@@ -513,7 +513,7 @@ html.packages-intro-pending body {
 .packages-ticker-track {
   display: flex;
   width: max-content;
-  animation: packages-ticker-scroll 42s linear infinite;
+  animation: packages-ticker-scroll 132s linear infinite;
 }
 
 @keyframes packages-ticker-scroll {

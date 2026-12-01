@@ -1,8 +1,5 @@
 import { resolveBlobSharedBase } from "@/lib/blob-base-url";
-import {
-  SECOND_PACKAGE_DISCOUNT_NOTE,
-  SEASONAL_CAMPAIGN_NOTE,
-} from "@/lib/cart-bundle-discount";
+import { SECOND_PACKAGE_DISCOUNT_NOTE } from "@/lib/cart-bundle-discount";
 
 export const PACKAGES_TAGLINE =
   "Her an yanınızda olan profesyonel bir çiftle çalışmanın konforunu yaşayın.";
@@ -25,11 +22,6 @@ export const PACKAGES_CAMPAIGN_ITEMS: PackagesCampaign[] = [
     id: "extra-package",
     title: "Ek Paket Kampanyası",
     body: SECOND_PACKAGE_DISCOUNT_NOTE,
-  },
-  {
-    id: "winter",
-    title: "Kış Kampanyası",
-    body: SEASONAL_CAMPAIGN_NOTE,
   },
 ];
 

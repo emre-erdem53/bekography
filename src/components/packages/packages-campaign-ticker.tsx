@@ -6,26 +6,32 @@ import {
   PACKAGES_CAMPAIGNS,
 } from "@/lib/packages-campaigns";
 
+/** Az sayıda kampanyada bant geniş ekranda boş kalmasın diye metin tekrarlanır. */
+const REPEATS = [0, 1, 2, 3, 4, 5];
+
 function TickerSegment({ duplicate = false }: { duplicate?: boolean }) {
   return (
     <span
-      className="packages-ticker-segment packages-campaign-pulse inline-flex shrink-0 items-center whitespace-nowrap px-10 text-[11px] font-semibold tracking-wide sm:px-12 sm:text-xs"
+      className="packages-ticker-segment packages-campaign-pulse inline-flex shrink-0 items-center whitespace-nowrap text-[11px] font-semibold tracking-wide sm:text-xs"
       aria-hidden={duplicate || undefined}
     >
-      {PACKAGES_CAMPAIGNS.map((campaign) => (
-        <span
-          key={campaign}
-          className="inline-flex items-center gap-10 sm:gap-14"
-        >
-          <span>
-            {formatCampaignBody(campaign)}
-            <span className="select-none px-1 text-white/35" aria-hidden>
-              {" "}
-              {CAMPAIGN_END_MARK}
+      {REPEATS.flatMap((repeat) =>
+        PACKAGES_CAMPAIGNS.map((campaign) => (
+          <span
+            key={`${repeat}-${campaign}`}
+            aria-hidden={repeat > 0 || undefined}
+            className="inline-flex items-center gap-10 pr-10 sm:gap-14 sm:pr-14 motion-reduce:[&[aria-hidden]]:hidden"
+          >
+            <span>
+              {formatCampaignBody(campaign)}
+              <span className="select-none px-1 text-white/35" aria-hidden>
+                {" "}
+                {CAMPAIGN_END_MARK}
+              </span>
             </span>
           </span>
-        </span>
-      ))}
+        )),
+      )}
     </span>
   );
 }
