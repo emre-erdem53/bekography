@@ -27,6 +27,7 @@ export type ReservationDraftItem = {
 export type ReservationDraftInstallment = {
   amount: number;
   dueDate: string;
+  paidAt?: string | null;
 };
 
 export type ReservationDraftPayload = {

@@ -69,8 +69,9 @@ export function ServiceAreasGrid({
         return (
           <div
             key={serviceArea.id}
+            id={`hizmet-${serviceArea.slug}`}
             data-service-area-card
-            className="overflow-hidden rounded-2xl border border-white/10 bg-[#0a0a0a] [overflow-anchor:none]"
+            className="scroll-mt-28 overflow-hidden rounded-2xl border border-white/10 bg-[#0a0a0a] [overflow-anchor:none]"
           >
             <button
               type="button"

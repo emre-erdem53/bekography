@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import type {
   PackageData,
@@ -13,6 +13,32 @@ import { ServiceAreasGrid } from "@/components/packages/service-areas-grid";
 import { PackagesBundleDiscountNote } from "@/components/packages/packages-bundle-discount-note";
 import { PackagesPageHeader } from "@/components/packages/packages-page-header";
 import { PACKAGES_PAGE_MAIN_OFFSET_CLASS } from "@/lib/packages-page-layout";
+import {
+  buildShootTypeLinkKey,
+  findShootTypeByLinkKey,
+  PACKAGE_LINK_PARAM,
+  SERVICE_AREA_LINK_PARAM,
+} from "@/lib/package-links";
+
+/** Paket listesindeki seçimi adres çubuğuna yazar (sayfa yenilenmeden). */
+function writePackagesUrl(
+  params: Record<string, string | null>,
+  mode: "push" | "replace" = "replace",
+) {
+  const url = new URL(window.location.href);
+  url.searchParams.delete("intro");
+  url.searchParams.delete("skipIntro");
+  for (const [key, value] of Object.entries(params)) {
+    if (value) url.searchParams.set(key, value);
+    else url.searchParams.delete(key);
+  }
+  const next = `${url.pathname}${url.search}${url.hash}`;
+  if (next === `${window.location.pathname}${window.location.search}${window.location.hash}`) {
+    return;
+  }
+  if (mode === "push") window.history.pushState(window.history.state, "", next);
+  else window.history.replaceState(window.history.state, "", next);
+}
 
 const ACCORDION_ANIMATION_MS = 320;
 
@@ -86,6 +112,49 @@ export function PackagesHero({
 
   const isSingleServiceArea = Boolean(serviceArea);
   const isPackagesListPage = variant === "page" && !isSingleServiceArea;
+  const syncUrl = isPackagesListPage;
+
+  // Paylaşılan linkten (/paketler?paket=... veya ?alan=...) gelindiyse ilgili
+  // hizmet alanını aç ve paket detayını göster. Geri tuşu da detayı kapatır.
+  useEffect(() => {
+    if (!syncUrl || !serviceAreas?.length) return;
+
+    function applyFromUrl() {
+      const params = new URLSearchParams(window.location.search);
+      const packageKey = params.get(PACKAGE_LINK_PARAM);
+      const areaSlug = params.get(SERVICE_AREA_LINK_PARAM);
+      const match = packageKey
+        ? findShootTypeByLinkKey(serviceAreas ?? [], packageKey)
+        : null;
+
+      if (match) {
+        setExpandedServiceAreaId(match.serviceArea.id);
+        setDetailServiceArea(match.serviceArea);
+        setDetailPackage(match.package);
+        setDetailShootType(match.shootType);
+        return;
+      }
+
+      setDetailServiceArea(null);
+      setDetailPackage(null);
+      setDetailShootType(null);
+      const area = areaSlug
+        ? serviceAreas?.find((entry) => entry.slug === areaSlug)
+        : null;
+      setExpandedServiceAreaId(area?.id ?? null);
+      if (area) {
+        window.requestAnimationFrame(() => {
+          document
+            .getElementById(`hizmet-${area.slug}`)
+            ?.scrollIntoView({ block: "start" });
+        });
+      }
+    }
+
+    applyFromUrl();
+    window.addEventListener("popstate", applyFromUrl);
+    return () => window.removeEventListener("popstate", applyFromUrl);
+  }, [syncUrl, serviceAreas]);
 
   function handleToggleServiceArea(
     serviceAreaId: string,
@@ -96,9 +165,15 @@ export function PackagesHero({
       element: cardElement,
       viewportTop: cardElement.getBoundingClientRect().top,
     };
-    setExpandedServiceAreaId((current) =>
-      current === serviceAreaId ? null : serviceAreaId,
-    );
+    const willExpand = expandedServiceAreaId !== serviceAreaId;
+    setExpandedServiceAreaId(willExpand ? serviceAreaId : null);
+    if (syncUrl) {
+      const area = serviceAreas?.find((entry) => entry.id === serviceAreaId);
+      writePackagesUrl({
+        [SERVICE_AREA_LINK_PARAM]: willExpand ? (area?.slug ?? null) : null,
+        [PACKAGE_LINK_PARAM]: null,
+      });
+    }
   }
 
   useLayoutEffect(() => {
@@ -122,6 +197,15 @@ export function PackagesHero({
     setDetailServiceArea(area);
     setDetailPackage(pkg);
     setDetailShootType(shootType);
+    if (syncUrl) {
+      writePackagesUrl(
+        {
+          [SERVICE_AREA_LINK_PARAM]: null,
+          [PACKAGE_LINK_PARAM]: buildShootTypeLinkKey(area, pkg, shootType),
+        },
+        "push",
+      );
+    }
   }
 
   function handleSelectShootTypeSingle(
@@ -133,9 +217,16 @@ export function PackagesHero({
   }
 
   function handleCloseDetail() {
+    const closingArea = detailServiceArea;
     setDetailServiceArea(null);
     setDetailPackage(null);
     setDetailShootType(null);
+    if (syncUrl) {
+      writePackagesUrl({
+        [PACKAGE_LINK_PARAM]: null,
+        [SERVICE_AREA_LINK_PARAM]: closingArea?.slug ?? null,
+      });
+    }
   }
 
   const activeDetailArea = detailServiceArea ?? serviceArea ?? null;

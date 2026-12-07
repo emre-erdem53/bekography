@@ -3,7 +3,7 @@
 import { forwardRef, type Ref } from "react";
 import { format } from "date-fns";
 import { tr } from "date-fns/locale";
-import { Camera, Check, Phone, ShieldCheck } from "lucide-react";
+import { Camera, Check, NotebookPen, Phone, ShieldCheck } from "lucide-react";
 import {
   RESERVATION_STATUS_LABELS,
   RESERVATION_STATUS_ORDER,
@@ -11,7 +11,9 @@ import {
 } from "@/lib/constants";
 import {
   CANCELLATION_FEE_RATE_BEYOND_30,
+  CANCELLATION_FEE_RATE_FORCE_MAJEURE,
   CANCELLATION_FEE_RATE_WITHIN_30,
+  FORCE_MAJEURE_CANCELLATION_NOTE,
   calculateCancellationFeeAtRate,
 } from "@/lib/cancellation-fee";
 import type { TrackingData } from "@/lib/tracking-types";
@@ -84,12 +86,21 @@ export const ReservationOrderDocument = forwardRef<
           </div>
         </section>
 
+        {data.notes ? (
+          <section className="mt-10">
+            <SectionHeading icon={NotebookPen}>Notlar</SectionHeading>
+            <p className="mt-2 whitespace-pre-line rounded-2xl border border-white/15 bg-[#0a0a0a] px-5 py-4 text-sm leading-relaxed text-zinc-200">
+              {data.notes}
+            </p>
+          </section>
+        ) : null}
+
         <section className="mt-10">
           <SectionHeading>Ödeme Planı</SectionHeading>
           <div className="mt-5 rounded-2xl border border-white/15 bg-[#0a0a0a]">
             <div
               className={`grid border-b border-white/10 ${
-                data.discountEnabled ? "grid-cols-2" : "grid-cols-1"
+                data.discountEnabled ? "grid-cols-1 sm:grid-cols-3" : "grid-cols-2"
               }`}
             >
               <PaymentSummaryCell
@@ -100,11 +111,26 @@ export const ReservationOrderDocument = forwardRef<
               {data.discountEnabled ? (
                 <PaymentSummaryCell
                   label="İndirim"
-                  value={formatPrice(data.discountAmount)}
+                  value={`−${formatPrice(data.discountAmount)}`}
+                  sublabel={`Ödenecek: ${formatPrice(data.totalPrice - data.discountAmount)}`}
                 />
               ) : null}
+              <PaymentSummaryCell
+                label="Kalan Bakiye"
+                value={formatPrice(
+                  Math.max(
+                    0,
+                    data.totalPrice -
+                      (data.discountEnabled ? data.discountAmount : 0) -
+                      data.installments.reduce(
+                        (sum, row) => (row.paidAt ? sum + row.amount : sum),
+                        0,
+                      ),
+                  ),
+                )}
+              />
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3">
               <PaymentSummaryCell
                 label="Cayma Bedeli %75"
                 value={formatPrice(
@@ -124,7 +150,18 @@ export const ReservationOrderDocument = forwardRef<
                     CANCELLATION_FEE_RATE_BEYOND_30,
                   ),
                 )}
-                sublabel="Rezervasyona 30 günden daha fazla kalan sürelerde uygulanır."
+                sublabel="Rezervasyona 30 gün ve daha fazla kalan sürelerde uygulanır."
+                sublabelMuted
+              />
+              <PaymentSummaryCell
+                label="Cayma Bedeli %25"
+                value={formatPrice(
+                  calculateCancellationFeeAtRate(
+                    data.totalPrice,
+                    CANCELLATION_FEE_RATE_FORCE_MAJEURE,
+                  ),
+                )}
+                sublabel={FORCE_MAJEURE_CANCELLATION_NOTE}
                 sublabelMuted
               />
             </div>
@@ -156,7 +193,7 @@ export const ReservationOrderDocument = forwardRef<
                       )}
                       <p
                         className={`mt-2 text-lg font-semibold sm:text-xl ${
-                          isPaid ? "text-zinc-500" : "text-emerald-400"
+                          isPaid ? "text-emerald-400" : "text-red-400"
                         }`}
                       >
                         {formatPrice(row.amount)}
@@ -330,7 +367,7 @@ function CoupleOrderHeader({ data }: { data: TrackingData }) {
   const coupleTitle = `${firstNameFromFullName(data.brideName)} & ${firstNameFromFullName(data.groomName)}`;
 
   return (
-    <header className="pb-2 pt-2 text-center sm:pt-4">
+    <header className="pb-2 pt-6 text-center sm:pt-10">
       <h1 className="font-couple text-3xl italic leading-none text-white sm:text-4xl md:text-5xl">
         {coupleTitle}
       </h1>

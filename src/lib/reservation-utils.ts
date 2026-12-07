@@ -103,8 +103,10 @@ export function formatTurkishPhone(value: string): string {
 export function formatPersonDisplayName(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length <= 1) return name.trim() || "—";
-  const [first, ...rest] = parts;
-  return `${first} ${rest.join(" ").toLocaleUpperCase("tr")}`;
+  // Yalnızca soyad (son kelime) büyük harf: "Halil İbrahim BAŞ".
+  const lastName = parts[parts.length - 1];
+  const givenNames = parts.slice(0, -1).join(" ");
+  return `${givenNames} ${lastName.toLocaleUpperCase("tr")}`;
 }
 
 export function firstNameFromFullName(name: string): string {

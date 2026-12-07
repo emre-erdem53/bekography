@@ -41,10 +41,16 @@ type PaketlerPageClientProps = {
 export function PaketlerPageClient({ serviceAreas }: PaketlerPageClientProps) {
   const reduceMotion = useReducedMotion();
   const searchParams = useSearchParams();
-  const skipIntro =
-    reduceMotion ||
-    searchParams.get("intro") === "0" ||
-    searchParams.get("skipIntro") === "1";
+  // Yalnızca ilk açılıştaki adres dikkate alınır: paket/alan seçimi adres
+  // çubuğunu güncellediğinde sayfa en üste atlamasın.
+  const [skipIntroFromUrl] = useState(
+    () =>
+      searchParams.get("intro") === "0" ||
+      searchParams.get("skipIntro") === "1" ||
+      searchParams.has("paket") ||
+      searchParams.has("alan"),
+  );
+  const skipIntro = reduceMotion || skipIntroFromUrl;
 
   const [phase, setPhase] = useState<IntroPhase>(skipIntro ? "idle" : "intro");
   const [mounted, setMounted] = useState(false);

@@ -20,6 +20,7 @@ import {
   OUTDOOR_DEFAULT_ARRIVAL_TIME,
   OUTDOOR_DEFAULT_DEPARTURE_TIME,
 } from "@/lib/constants";
+import { getShootTypeLabel } from "@/lib/reservation-product-snapshot";
 import { formatCoupleFirstNames } from "@/lib/reservation-utils";
 
 const WEEKDAYS_TR = ["P", "S", "Ç", "P", "C", "C", "P"] as const;
@@ -41,6 +42,8 @@ type CalendarReservationEvent = {
   categoryTitle: string;
   optionLabel: string;
   coupleLabel: string;
+  /** "Fotoğraf", "Video" veya "Fotoğraf + Video". */
+  mediaLabel: string;
   accentColor: string;
   startTime: string;
   endTime: string;
@@ -119,6 +122,9 @@ function parseCalendarEvents(data: ApiCalendarEvent[]): CalendarReservationEvent
       categoryTitle: serviceArea.title,
       optionLabel: item.shootContent.trim() || item.shootType.label,
       coupleLabel,
+      mediaLabel: getShootTypeLabel(
+        item.shootType.label || item.shootContent || "",
+      ),
       accentColor: serviceArea.accentColor || "#93f8b6",
       startTime: item.isOutdoor
         ? item.departureTime?.trim() || OUTDOOR_DEFAULT_DEPARTURE_TIME
@@ -362,6 +368,17 @@ function DayTimeline({
                   <p className="mt-1 flex items-center gap-1 text-xs text-zinc-400">
                     <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden />
                     <span>{timeLabel}</span>
+                    {event.mediaLabel ? (
+                      <span
+                        className="ml-1.5 truncate rounded-full px-2 py-0.5 text-[11px] font-semibold"
+                        style={{
+                          color: event.accentColor,
+                          backgroundColor: `${event.accentColor}26`,
+                        }}
+                      >
+                        {event.mediaLabel}
+                      </span>
+                    ) : null}
                   </p>
                 </button>
               );
@@ -584,7 +601,9 @@ export function CalendarAdminClient() {
     handleScroll();
     container.addEventListener("scroll", handleScroll, { passive: true });
     return () => container.removeEventListener("scroll", handleScroll);
-  }, [view, months.length]);
+    // `loading` bağımlılığı: kaydırma alanı yükleme bitince oluşur; dinleyici
+    // ancak o zaman bağlanabilir (aksi halde yıl etiketi hiç güncellenmiyordu).
+  }, [view, months.length, loading]);
 
   const eventsByDay = useMemo(() => {
     const map = new Map<string, CalendarReservationEvent[]>();

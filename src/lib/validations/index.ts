@@ -261,6 +261,7 @@ const reservationItemSchema = z.object({
 const installmentSchema = z.object({
   amount: z.number().int().positive(),
   dueDate: z.string().min(1, "Vade tarihi seçin"),
+  paidAt: z.string().nullable().optional(),
 });
 
 const trackingWorkflowFlagsSchema = z.object({
@@ -360,6 +361,7 @@ const draftItemSchema = z.object({
 const draftInstallmentSchema = z.object({
   amount: z.number().int().min(0),
   dueDate: z.string(),
+  paidAt: z.string().nullable().optional(),
 });
 
 export const saveReservationDraftSchema = z.object({

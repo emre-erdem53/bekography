@@ -67,6 +67,7 @@ export type TrackingData = {
   cancellationFeeMax: number;
   discountAmount: number;
   discountEnabled: boolean;
+  notes: string;
   postShoot: PostShootSnapshot;
   workflow: TrackingWorkflowView;
   workflowFlags: TrackingWorkflowFlags;

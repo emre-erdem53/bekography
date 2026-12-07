@@ -59,6 +59,10 @@ export function PackagesCartClient({ serviceAreas }: PackagesCartClientProps) {
     return {
       cash: totals.cash,
       installment: totals.installment,
+      fullCash: totals.fullCash,
+      fullInstallment: totals.fullInstallment,
+      cashDiscount: totals.cashDiscount,
+      installmentDiscount: totals.installmentDiscount,
       selectedCount: selected.length,
       discountAppliedCount: totals.discountAppliedCount,
     };
@@ -177,7 +181,7 @@ export function PackagesCartClient({ serviceAreas }: PackagesCartClientProps) {
                         {item.packageTitle} · {item.shootTypeLabel}
                       </p>
                       {effective.discountApplied ? (
-                        <p className="mt-1 text-xs font-medium text-[#93f8b6]">
+                        <p className="mt-1.5 inline-flex rounded-full bg-[#93f8b6] px-2.5 py-0.5 text-xs font-bold text-black">
                           %10 indirim uygulandı
                         </p>
                       ) : null}
@@ -197,7 +201,7 @@ export function PackagesCartClient({ serviceAreas }: PackagesCartClientProps) {
                   <div className="mt-3 grid grid-cols-2 gap-3 border-t border-white/5 pt-3 md:mt-4">
                     <div>
                       {effective.discountApplied ? (
-                        <p className="mb-1 text-xs text-zinc-500 line-through">
+                        <p className="mb-1 text-sm text-zinc-400 line-through decoration-red-400/80">
                           {formatPrice(item.cashPrice)}
                         </p>
                       ) : null}
@@ -209,7 +213,7 @@ export function PackagesCartClient({ serviceAreas }: PackagesCartClientProps) {
                     </div>
                     <div>
                       {effective.discountApplied ? (
-                        <p className="mb-1 text-xs text-zinc-500 line-through">
+                        <p className="mb-1 text-sm text-zinc-400 line-through decoration-red-400/80">
                           {formatPrice(item.installmentPrice)}
                         </p>
                       ) : null}
@@ -244,19 +248,37 @@ export function PackagesCartClient({ serviceAreas }: PackagesCartClientProps) {
               ) : null}
             </div>
             <div className="mt-6 grid grid-cols-1 gap-8 sm:grid-cols-2 sm:gap-10 md:mt-8">
-              <PaymentTypePrice
-                type="pesin"
-                price={cartTotals.cash}
-                variant="featured"
-              />
-              <PaymentTypePrice
-                type="taksitli"
-                price={cartTotals.installment}
-                variant="featured"
-              />
+              <div>
+                <PaymentTypePrice
+                  type="pesin"
+                  price={cartTotals.cash}
+                  variant="featured"
+                />
+                {cartTotals.cashDiscount > 0 ? (
+                  <CartDiscountBreakdown
+                    full={cartTotals.fullCash}
+                    discount={cartTotals.cashDiscount}
+                    total={cartTotals.cash}
+                  />
+                ) : null}
+              </div>
+              <div>
+                <PaymentTypePrice
+                  type="taksitli"
+                  price={cartTotals.installment}
+                  variant="featured"
+                />
+                {cartTotals.installmentDiscount > 0 ? (
+                  <CartDiscountBreakdown
+                    full={cartTotals.fullInstallment}
+                    discount={cartTotals.installmentDiscount}
+                    total={cartTotals.installment}
+                  />
+                ) : null}
+              </div>
             </div>
             {cartTotals.discountAppliedCount > 0 ? (
-              <p className="mt-4 text-sm text-[#93f8b6]">
+              <p className="mt-6 rounded-2xl bg-[#93f8b6] px-4 py-3 text-sm font-semibold text-black">
                 {SECOND_PACKAGE_DISCOUNT_NOTE}
               </p>
             ) : null}
@@ -280,5 +302,34 @@ export function PackagesCartClient({ serviceAreas }: PackagesCartClientProps) {
         }}
       />
     </main>
+  );
+}
+
+function CartDiscountBreakdown({
+  full,
+  discount,
+  total,
+}: {
+  full: number;
+  discount: number;
+  total: number;
+}) {
+  return (
+    <dl className="mt-4 space-y-1.5 rounded-2xl border border-white/10 bg-black/40 p-4 text-sm">
+      <div className="flex items-center justify-between gap-3">
+        <dt className="text-zinc-400">Normal fiyat</dt>
+        <dd className="text-zinc-400 line-through decoration-red-400/80">
+          {formatPrice(full)}
+        </dd>
+      </div>
+      <div className="flex items-center justify-between gap-3">
+        <dt className="font-semibold text-[#93f8b6]">İndirim</dt>
+        <dd className="font-semibold text-[#93f8b6]">−{formatPrice(discount)}</dd>
+      </div>
+      <div className="flex items-center justify-between gap-3 border-t border-white/10 pt-1.5">
+        <dt className="font-semibold text-white">İndirimli fiyat</dt>
+        <dd className="font-bold text-white">{formatPrice(total)}</dd>
+      </div>
+    </dl>
   );
 }

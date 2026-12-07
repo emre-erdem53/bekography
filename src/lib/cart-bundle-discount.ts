@@ -3,7 +3,7 @@ import type { ScheduleType } from "@/lib/package-types";
 export const SECOND_PACKAGE_DISCOUNT_RATE = 0.1;
 
 export const SECOND_PACKAGE_DISCOUNT_NOTE =
-  "Dış Çekim veya Salon Paketlerine eklenen her paket için %10 indirim";
+  "Dış Çekim veya Salon Paketlerine eklenen her pakete %10 indirim (indirim, fiyatı düşük olan pakete uygulanır)";
 
 const OUTDOOR_AREA_SLUGS = new Set(["dis-cekim"]);
 const WEDDING_VENUE_AREA_SLUGS = new Set(["dugun-salon", "dugun"]);
@@ -41,13 +41,27 @@ export function isSecondPackageDiscountAnchor(item: CartDiscountItem): boolean {
   );
 }
 
-/** İlk paket dış çekim/düğün salonu ise sonraki tüm paketler indirimli. */
+/**
+ * Sepette en az bir dış çekim/düğün salonu paketi varsa en pahalı paket tam
+ * fiyat kalır, diğer (daha ucuz) tüm paketlere %10 indirim uygulanır.
+ */
+export function getBundleFullPriceIndex(items: CartDiscountItem[]): number {
+  if (items.length < 2) return -1;
+  if (!items.some(isSecondPackageDiscountAnchor)) return -1;
+  let fullIndex = 0;
+  items.forEach((item, index) => {
+    if (item.cashPrice > items[fullIndex].cashPrice) fullIndex = index;
+  });
+  return fullIndex;
+}
+
 export function isAdditionalPackageBundleDiscountEligible(
   index: number,
   items: CartDiscountItem[],
 ): boolean {
-  if (index <= 0 || items.length < 2) return false;
-  return isSecondPackageDiscountAnchor(items[0]);
+  if (index < 0) return false;
+  const fullIndex = getBundleFullPriceIndex(items);
+  return fullIndex !== -1 && index !== fullIndex;
 }
 
 export function applySecondPackageDiscount(price: number): number {
@@ -86,9 +100,19 @@ export function getCartTotalsWithDiscount(items: CartDiscountItem[]) {
     if (effective.discountApplied) discountAppliedCount += 1;
   });
 
+  const fullCash = items.reduce((sum, item) => sum + item.cashPrice, 0);
+  const fullInstallment = items.reduce(
+    (sum, item) => sum + item.installmentPrice,
+    0,
+  );
+
   return {
     cash,
     installment,
+    fullCash,
+    fullInstallment,
+    cashDiscount: fullCash - cash,
+    installmentDiscount: fullInstallment - installment,
     discountAppliedCount,
   };
 }

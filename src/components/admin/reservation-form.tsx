@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { format } from "date-fns";
 import { tr } from "date-fns/locale";
-import { AlertTriangle, Plus, X } from "lucide-react";
+import { AlertTriangle, Check, Plus, X } from "lucide-react";
 import { nanoid } from "nanoid";
 import { formatPrice, OUTDOOR_DEFAULT_ARRIVAL_TIME, OUTDOOR_DEFAULT_DEPARTURE_TIME, RESERVATION_STATUS_LABELS } from "@/lib/constants";
 import { toDateInputValue } from "@/lib/date-only";
@@ -33,7 +33,9 @@ import {
   type ItemWorkflowStageTags,
 } from "@/lib/item-workflow-stage-tags";
 import {
+  calculateCancellationFeeAtRate,
   calculateCancellationFeeMax,
+  CANCELLATION_FEE_RATE_FORCE_MAJEURE,
   CANCELLATION_POLICY,
   describeCancellationFeeRate,
   getEarliestShootDateInput,
@@ -57,6 +59,20 @@ import {
   hasMeaningfulDraftContent,
   isReservationDraftPayload,
 } from "@/lib/reservation-draft";
+import {
+  addInstallmentRow,
+  defaultInstallmentCount,
+  ensureInstallmentPlan,
+  rebalanceInstallments,
+  removeInstallmentRow,
+  sumPaidInstallments,
+  type PlanInstallment,
+} from "@/lib/installment-plan";
+import {
+  isAdditionalPackageBundleDiscountEligible,
+  SECOND_PACKAGE_DISCOUNT_RATE,
+  type CartDiscountItem,
+} from "@/lib/cart-bundle-discount";
 
 const TIME_STEP_SECONDS = 900;
 const DEFAULT_READY_TIME = "12:30";
@@ -102,10 +118,7 @@ type SelectedItem = {
   endTime: string;
 };
 
-type Installment = {
-  amount: number;
-  dueDate: string;
-};
+type Installment = PlanInstallment;
 
 function hasPartialPayment(items: SelectedItem[]) {
   return items.some((item) => item.paymentType !== "pesin");
@@ -172,55 +185,65 @@ function classifyScheduleConflicts(
   return { timeOverlaps, sameDayOnly };
 }
 
-function splitEqualInstallments(
-  count: number,
-  total: number,
-  existing: Installment[] = [],
-): Installment[] {
-  const safeCount = Math.max(1, count);
-  const safeTotal = Math.max(0, total);
-  const base = Math.floor(safeTotal / safeCount);
-  const remainder = safeTotal - base * safeCount;
-
-  return Array.from({ length: safeCount }, (_, index) => ({
-    amount: index === safeCount - 1 ? base + remainder : base,
-    dueDate: existing[index]?.dueDate ?? "",
-  }));
+/** Aynı gündeki paketleri saate göre sıralamak için anahtar. */
+function itemSortKey(item: SelectedItem): string {
+  const time =
+    item.startTime || item.departureTime || item.readyTime || "99:99";
+  return `${item.shootDate || "9999-99-99"} ${time}`;
 }
 
-function redistributeInstallmentAmounts(
-  installments: Installment[],
-  changedIndex: number,
-  amount: number,
-  expectedTotal: number,
-): Installment[] {
-  const next = [...installments];
-  next[changedIndex] = { ...next[changedIndex], amount };
+function sortItemsBySchedule(items: SelectedItem[]): SelectedItem[] {
+  return items
+    .map((item, index) => ({ item, index }))
+    .sort((a, b) => {
+      const diff = itemSortKey(a.item).localeCompare(itemSortKey(b.item));
+      return diff !== 0 ? diff : a.index - b.index;
+    })
+    .map(({ item }) => item);
+}
 
-  if (next.length === 2) {
-    const otherIndex = changedIndex === 0 ? 1 : 0;
-    next[otherIndex] = {
-      ...next[otherIndex],
-      amount: Math.max(0, expectedTotal - amount),
+function isActiveRecord(value: unknown): boolean {
+  return (value as { isActive?: boolean }).isActive !== false;
+}
+
+/**
+ * Otomatik paket indirimi: dış çekim/düğün salonu paketi varsa en pahalı
+ * paket tam fiyat, diğerlerine %10. Fiyatı zaten liste fiyatının %90'ı veya
+ * altına girilmiş paketlere (talepten indirimli gelmiş olabilir) tekrar
+ * indirim uygulanmaz.
+ */
+function computeBundleDiscount(
+  items: SelectedItem[],
+  serviceAreas: ServiceAreaData[],
+): number {
+  if (items.length < 2 || serviceAreas.length === 0) return 0;
+  const discountItems: CartDiscountItem[] = items.map((item) => {
+    const context = findShootTypeContext(serviceAreas, item.shootTypeId);
+    return {
+      cashPrice: item.agreedUnitPrice,
+      installmentPrice: item.agreedUnitPrice,
+      scheduleType: context?.serviceArea.scheduleType,
+      areaSlug: item.serviceAreaSlug,
+      isCompanionOnly: context?.serviceArea.isCompanionOnly,
     };
-    return next;
-  }
+  });
 
-  const assignedTotal = next.reduce((sum, row, index) => {
-    if (index === changedIndex) return sum + amount;
-    return sum + row.amount;
+  return items.reduce((sum, item, index) => {
+    if (!isAdditionalPackageBundleDiscountEligible(index, discountItems)) {
+      return sum;
+    }
+    const context = findShootTypeContext(serviceAreas, item.shootTypeId);
+    const listPrice = context
+      ? usesInstallmentPricing(item.paymentType)
+        ? context.shootType.installmentPrice
+        : context.shootType.cashPrice
+      : item.agreedUnitPrice;
+    const alreadyDiscounted =
+      item.agreedUnitPrice <=
+      Math.round(listPrice * (1 - SECOND_PACKAGE_DISCOUNT_RATE));
+    if (alreadyDiscounted) return sum;
+    return sum + Math.round(item.agreedUnitPrice * SECOND_PACKAGE_DISCOUNT_RATE);
   }, 0);
-  const remaining = Math.max(0, expectedTotal - assignedTotal);
-  const adjustableIndexes = next
-    .map((_, index) => index)
-    .filter((index) => index !== changedIndex);
-
-  if (adjustableIndexes.length === 1) {
-    const otherIndex = adjustableIndexes[0];
-    next[otherIndex] = { ...next[otherIndex], amount: remaining };
-  }
-
-  return next;
 }
 
 type ReservationFormProps = {
@@ -307,6 +330,11 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
     [totalPrice, earliestShootDate],
   );
 
+  const forceMajeureFee = calculateCancellationFeeAtRate(
+    totalPrice,
+    CANCELLATION_FEE_RATE_FORCE_MAJEURE,
+  );
+
   const hasTaksitliPayment = useMemo(
     () => hasPartialPayment(items),
     [items],
@@ -316,19 +344,29 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
 
   const minInstallmentCount = hasTaksitliPayment ? 2 : 1;
 
+  const paidInstallmentTotal = useMemo(
+    () => sumPaidInstallments(installments),
+    [installments],
+  );
+  const remainingBalance = expectedPayable - paidInstallmentTotal;
+
+  const bundleDiscount = useMemo(
+    () => computeBundleDiscount(items, serviceAreas),
+    [items, serviceAreas],
+  );
+
+  const paymentTypesSignature = items.map((item) => item.paymentType).join(",");
+
   const itemKeysSignature = items.map((item) => item.itemKey).join(",");
 
   function addInstallment() {
-    setInstallments((prev) =>
-      splitEqualInstallments(prev.length + 1, expectedPayable, prev),
-    );
+    setInstallments((prev) => addInstallmentRow(prev, expectedPayable));
   }
 
   function removeInstallment(index: number) {
     setInstallments((prev) => {
       if (prev.length <= minInstallmentCount) return prev;
-      const next = prev.filter((_, i) => i !== index);
-      return splitEqualInstallments(next.length, expectedPayable, next);
+      return removeInstallmentRow(prev, index, expectedPayable);
     });
   }
 
@@ -338,16 +376,24 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
       next[index] = { ...next[index], ...patch };
 
       if (typeof patch.amount === "number") {
-        return redistributeInstallmentAmounts(
-          next,
-          index,
-          patch.amount,
-          expectedPayable,
-        );
+        return rebalanceInstallments(next, expectedPayable, index);
       }
 
       return next;
     });
+  }
+
+  function toggleInstallmentPaid(index: number) {
+    setInstallments((prev) => {
+      const next = [...prev];
+      const row = next[index];
+      next[index] = {
+        ...row,
+        paidAt: row.paidAt ? null : new Date().toISOString(),
+      };
+      return rebalanceInstallments(next, expectedPayable);
+    });
+    markDirty();
   }
 
   function applyPostShootSync(nextItems: SelectedItem[], forceReset = false) {
@@ -515,9 +561,14 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
         setInstallments(
           reservation.installments?.length > 0
             ? reservation.installments.map(
-                (row: { amount: number; dueDate: string }) => ({
+                (row: {
+                  amount: number;
+                  dueDate: string;
+                  paidAt?: string | null;
+                }) => ({
                   amount: row.amount,
                   dueDate: toDateInputValue(row.dueDate),
+                  paidAt: row.paidAt ?? null,
                 }),
               )
             : [{ amount: 0, dueDate: "" }],
@@ -567,9 +618,22 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
             };
             paymentType: PaymentType;
             unitPrice: number;
+            shootDate?: string | null;
           }) => {
             const serviceArea = item.shootType.package.serviceArea;
             const outdoor = isOutdoorScheduleType(serviceArea.scheduleType);
+            const shootType = item.shootType as typeof item.shootType & {
+              cashPrice?: number;
+              installmentPrice?: number;
+            };
+            // Talepte paket indirimi fiyata gömülü gelir; formda liste fiyatı
+            // kullanılır, indirim ödeme planında ayrı satır olarak hesaplanır.
+            const listPrice = usesInstallmentPricing(item.paymentType)
+              ? (shootType.installmentPrice ?? item.unitPrice)
+              : (shootType.cashPrice ?? item.unitPrice);
+            const itemDate = item.shootDate
+              ? toDateInputValue(item.shootDate)
+              : defaultDate;
             return {
               itemKey: nanoid(10),
               shootTypeId: item.shootType.id,
@@ -579,15 +643,15 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
               serviceAreaSlug: serviceArea.slug,
               serviceAreaTitle: serviceArea.title,
               paymentType: item.paymentType,
-              unitPrice: item.unitPrice,
+              unitPrice: listPrice,
               label: item.shootType.label,
               accentColor:
                 item.shootType.package.accentColor || serviceArea.accentColor,
-              shootDate: defaultDate,
+              shootDate: itemDate,
               shootContent: item.shootType.label,
               readyTime: DEFAULT_READY_TIME,
               location: request.city ?? "",
-              agreedUnitPrice: item.unitPrice,
+              agreedUnitPrice: listPrice,
               departureTime: outdoor ? OUTDOOR_DEFAULT_DEPARTURE_TIME : "",
               arrivalTime: outdoor ? OUTDOOR_DEFAULT_ARRIVAL_TIME : "",
               startTime: outdoor ? "" : "",
@@ -595,10 +659,16 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
             };
           },
         );
-        setItems(mapped);
+        setItems(sortItemsBySchedule(mapped));
         const total = mapped.reduce((sum, i) => sum + i.agreedUnitPrice, 0);
         setTotalPrice(total);
-        setInstallments(splitEqualInstallments(2, total));
+        setInstallments(
+          ensureInstallmentPlan(
+            [],
+            total,
+            defaultInstallmentCount(mapped.map((i) => i.paymentType)),
+          ),
+        );
       } else if (
         prefillDateParam &&
         /^\d{4}-\d{2}-\d{2}$/.test(prefillDateParam)
@@ -758,9 +828,14 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
     const previousTotal = trackedItemsTotalRef.current;
     trackedItemsTotalRef.current = itemsTotal;
 
-    if (totalPriceManual) return;
+    // Paket eklenince/çıkarılınca veya fiyatı değişince toplam her zaman
+    // güncellenir (elle girilmiş toplam da). İlk yüklemede kayıtlı toplam korunur.
+    if (previousTotal === null) {
+      if (!totalPriceManual) setTotalPrice(itemsTotal);
+      return;
+    }
 
-    if (previousTotal === null || itemsTotal !== previousTotal) {
+    if (itemsTotal !== previousTotal) {
       setTotalPrice(itemsTotal);
     }
   }, [loading, itemsTotal, items.length, totalPriceManual]);
@@ -769,17 +844,48 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
     if (loading) return;
 
     setInstallments((prev) => {
-      const minCount = hasPartialPayment(items) ? 2 : 1;
-      const count = Math.max(prev.length, minCount);
       const prevTotal = prev.reduce((sum, row) => sum + row.amount, 0);
-
-      if (prev.length < minCount || prevTotal !== expectedPayable) {
-        return splitEqualInstallments(count, expectedPayable, prev);
+      if (prevTotal === expectedPayable && prev.every((row) => row.dueDate)) {
+        return prev;
       }
-
-      return prev;
+      return ensureInstallmentPlan(prev, expectedPayable, 1);
     });
-  }, [loading, items, expectedPayable]);
+  }, [loading, expectedPayable]);
+
+  // Ödeme tipi değişince varsayılan vade sayısına tamamla
+  // (taksitli → 3, vadeli → 2). Fazladan eklenen vadeler korunur.
+  const paymentTypesRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (loading) return;
+    const previous = paymentTypesRef.current;
+    paymentTypesRef.current = paymentTypesSignature;
+    if (previous === null || previous === paymentTypesSignature) return;
+    const minCount = defaultInstallmentCount(
+      items.map((item) => item.paymentType),
+    );
+    setInstallments((prev) =>
+      prev.length >= minCount
+        ? prev
+        : ensureInstallmentPlan(prev, expectedPayable, minCount),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading, paymentTypesSignature]);
+
+  // Paket indirimi otomatik: paketler veya fiyatlar değişince yeniden hesaplanır.
+  // Mevcut rezervasyon açılırken kayıtlı indirim korunur.
+  const bundleSignatureRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (loading || serviceAreas.length === 0) return;
+    const signature = items
+      .map((item) => `${item.shootTypeId}:${item.agreedUnitPrice}:${item.paymentType}`)
+      .join("|");
+    const previous = bundleSignatureRef.current;
+    bundleSignatureRef.current = signature;
+    if (previous === signature) return;
+    if (previous === null && reservationId) return;
+    setDiscountAmount(bundleDiscount);
+    setDiscountEnabled(bundleDiscount > 0);
+  }, [loading, serviceAreas.length, items, bundleDiscount, reservationId]);
 
   useEffect(() => {
     const dates = [...new Set(items.map((item) => item.shootDate).filter(Boolean))];
@@ -837,7 +943,7 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
       unitPrice: shootType.cashPrice,
       label: shootType.label,
       accentColor: pkg.accentColor || serviceArea.accentColor,
-      shootDate: defaultShootDate,
+      shootDate: defaultShootDate || items[items.length - 1]?.shootDate || "",
       shootContent: shootType.label,
       readyTime: DEFAULT_READY_TIME,
       location: "",
@@ -848,7 +954,7 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
       endTime: "",
     };
 
-    const nextItems = [...items, newItem];
+    const nextItems = sortItemsBySchedule([...items, newItem]);
     setItems(nextItems);
     applyPostShootSync(nextItems);
   }
@@ -864,6 +970,14 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
       const next = [...prev];
       next[index] = { ...next[index], ...patch };
       return next;
+    });
+  }
+
+  /** Tarih/saat alanından çıkınca paketleri saat sırasına diz. */
+  function resortItems() {
+    setItems((prev) => {
+      const sorted = sortItemsBySchedule(prev);
+      return sorted.every((item, index) => item === prev[index]) ? prev : sorted;
     });
   }
 
@@ -933,6 +1047,7 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
     const normalizedInstallments = installments.map((row) => ({
       amount: Math.round(row.amount),
       dueDate: row.dueDate,
+      paidAt: row.paidAt ?? null,
     }));
 
     const payload = {
@@ -1282,11 +1397,12 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
             </Field>
           </div>
 
-          <Field label="Notlar">
-            <input
+          <Field label="Notlar (müşteri önizlemesinde görünür)">
+            <textarea
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              className={inputClass}
+              rows={3}
+              className={`${inputClass} resize-y`}
             />
           </Field>
         </div>
@@ -1305,9 +1421,9 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
             defaultValue=""
           >
             <option value="">Paket ekle...</option>
-            {serviceAreas.flatMap((serviceArea) =>
-              serviceArea.packages.flatMap((pkg) =>
-                pkg.shootTypes.map((shootType) => (
+            {serviceAreas.filter(isActiveRecord).flatMap((serviceArea) =>
+              serviceArea.packages.filter(isActiveRecord).flatMap((pkg) =>
+                pkg.shootTypes.filter(isActiveRecord).map((shootType) => (
                   <option key={shootType.id} value={shootType.id}>
                     {serviceArea.title} › {pkg.title} — {shootType.label}
                   </option>
@@ -1326,7 +1442,8 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
 
             return (
               <div
-                key={`${item.shootTypeId}-${index}`}
+                key={item.itemKey}
+                onBlur={resortItems}
                 className="rounded-xl border border-white/10 p-4"
                 style={{ borderColor: `${item.accentColor}55` }}
               >
@@ -1546,11 +1663,7 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
       </Section>
 
       <Section title="4. Ödeme Planı">
-        <div
-          className={`grid-safe grid gap-4 ${
-            discountEnabled ? "md:grid-cols-3" : "md:grid-cols-2"
-          }`}
-        >
+        <div className="grid-safe grid gap-4 md:grid-cols-2">
           <Field label="Toplam Fiyat (₺)">
             <input
               type="text"
@@ -1565,6 +1678,25 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
               className={inputClass}
             />
           </Field>
+          {discountEnabled ? (
+            <Field label="İndirim (₺)">
+              <input
+                type="text"
+                inputMode="numeric"
+                autoComplete="off"
+                value={formatMoneyInputValue(discountAmount)}
+                onChange={(e) => setDiscountAmount(parseMoneyInput(e.target.value))}
+                className={inputClass}
+              />
+              <p className="mt-1.5 text-xs text-emerald-400/90">
+                {bundleDiscount > 0 && discountAmount === bundleDiscount
+                  ? "Otomatik: ek paketlere %10 indirim (fiyatı düşük olan pakete)"
+                  : bundleDiscount > 0
+                    ? `Otomatik paket indirimi ${formatPrice(bundleDiscount)}; tutar elle değiştirildi.`
+                    : "Elle girilen indirim"}
+              </p>
+            </Field>
+          ) : null}
           <Field label="Cayma Bedeli Maksimum (₺)">
             <input
               type="text"
@@ -1577,18 +1709,17 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
               Otomatik hesaplanır: {describeCancellationFeeRate(cancellationFeeRate)}
             </p>
           </Field>
-          {discountEnabled ? (
-            <Field label="İndirim (₺)">
-              <input
-                type="text"
-                inputMode="numeric"
-                autoComplete="off"
-                value={formatMoneyInputValue(discountAmount)}
-                onChange={(e) => setDiscountAmount(parseMoneyInput(e.target.value))}
-                className={inputClass}
-              />
-            </Field>
-          ) : null}
+          <Field label="Mücbir Sebep Cayma Bedeli (₺)">
+            <input
+              type="text"
+              readOnly
+              value={formatPrice(forceMajeureFee)}
+              className={`${inputClass} cursor-default bg-white/5 text-zinc-300`}
+            />
+            <p className="mt-1.5 text-xs text-zinc-500">
+              %25 — Mücbir sebeplerle yapılan iptallerde uygulanır.
+            </p>
+          </Field>
         </div>
 
         <label className="mt-4 flex cursor-pointer items-center gap-2 text-sm text-zinc-300">
@@ -1597,67 +1728,128 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
             checked={discountEnabled}
             onChange={(event) => {
               setDiscountEnabled(event.target.checked);
-              if (!event.target.checked) {
-                setDiscountAmount(0);
-              }
+              setDiscountAmount(event.target.checked ? bundleDiscount : 0);
             }}
           />
           İndirim uygula
         </label>
 
+        <dl className="mt-4 space-y-1.5 rounded-xl border border-white/10 bg-white/[0.03] p-4 text-sm">
+          <SummaryRow label="Paket toplamı" value={formatPrice(totalPrice)} />
+          {effectiveDiscount > 0 ? (
+            <SummaryRow
+              label={
+                bundleDiscount > 0 && discountAmount === bundleDiscount
+                  ? "Paket indirimi (%10)"
+                  : "İndirim"
+              }
+              value={`−${formatPrice(effectiveDiscount)}`}
+              className="text-emerald-400"
+            />
+          ) : null}
+          <SummaryRow
+            label="Ödenecek toplam"
+            value={formatPrice(expectedPayable)}
+            className="font-semibold text-white"
+          />
+          <SummaryRow
+            label="Ödenen"
+            value={formatPrice(paidInstallmentTotal)}
+            className="text-emerald-400"
+          />
+          <SummaryRow
+            label="Kalan bakiye"
+            value={formatPrice(remainingBalance)}
+            className={`border-t border-white/10 pt-1.5 font-semibold ${
+              remainingBalance > 0 ? "text-red-400" : "text-emerald-400"
+            }`}
+          />
+        </dl>
+
         <div className="mt-4 space-y-3">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <h3 className="text-sm font-medium text-white">Ödeme Vadeleri</h3>
+            <div>
+              <h3 className="text-sm font-medium text-white">Ödeme Vadeleri</h3>
+              <p className="mt-0.5 text-xs text-zinc-500">
+                Bir vadenin tutarını değiştirdiğinizde kalan bakiye ödenmemiş
+                diğer vadelere eşit bölünür. Ödenen vadeler sabit kalır.
+              </p>
+            </div>
             <button
               type="button"
               onClick={addInstallment}
-              className="inline-flex items-center gap-1 text-sm text-zinc-400 hover:text-white"
+              className="inline-flex shrink-0 items-center gap-1 text-sm text-zinc-400 hover:text-white"
             >
               <Plus className="h-4 w-4" />
               Vade Ekle
             </button>
           </div>
-          {installments.map((row, index) => (
-            <div key={index} className="grid-safe grid gap-3 sm:grid-cols-2 md:grid-cols-[1fr_1fr_auto]">
-              <Field label={`Ödenecek Tutar ${index + 1} (₺)`}>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="off"
-                  value={formatMoneyInputValue(row.amount)}
-                  onChange={(e) =>
-                    updateInstallment(index, {
-                      amount: parseMoneyInput(e.target.value),
-                    })
-                  }
-                  required
-                  className={inputClass}
-                />
-              </Field>
-              <Field label="Vade Tarihi">
-                <input
-                  type="date"
-                  value={row.dueDate}
-                  onChange={(e) =>
-                    updateInstallment(index, { dueDate: e.target.value })
-                  }
-                  required
-                  className={inputClass}
-                />
-              </Field>
-              {installments.length > minInstallmentCount ? (
+          {installments.map((row, index) => {
+            const paid = Boolean(row.paidAt);
+            return (
+              <div
+                key={index}
+                className={`grid-safe grid items-end gap-3 rounded-xl border p-3 sm:grid-cols-[auto_1fr_1fr_auto] ${
+                  paid
+                    ? "border-emerald-500/40 bg-emerald-500/10"
+                    : "border-red-500/30 bg-red-500/5"
+                }`}
+              >
                 <button
                   type="button"
-                  onClick={() => removeInstallment(index)}
-                  className="self-end rounded-lg p-2 text-zinc-400 hover:text-red-400 sm:mt-6"
+                  onClick={() => toggleInstallmentPaid(index)}
+                  aria-label={paid ? "Ödeme alındı işaretini kaldır" : "Ödeme alındı işaretle"}
+                  title={paid ? "Ödendi" : "Ödenmedi"}
+                  className={`flex h-10 items-center gap-2 rounded-lg border px-3 text-xs font-semibold transition ${
+                    paid
+                      ? "border-emerald-500/50 bg-emerald-500/20 text-emerald-300"
+                      : "border-red-500/40 bg-red-500/10 text-red-300 hover:border-red-400"
+                  }`}
                 >
-                  <X className="h-4 w-4" />
+                  {paid ? <Check className="h-4 w-4" strokeWidth={2.5} /> : null}
+                  {paid ? "Ödendi" : "Ödenmedi"}
                 </button>
-              ) : (
-                <div />
-              )}
-            </div>
-          ))}
+                <Field label={`Ödenecek Tutar ${index + 1} (₺)`}>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    value={formatMoneyInputValue(row.amount)}
+                    onChange={(e) =>
+                      updateInstallment(index, {
+                        amount: parseMoneyInput(e.target.value),
+                      })
+                    }
+                    required
+                    className={`${inputClass} ${paid ? "text-emerald-300" : "text-red-300"}`}
+                  />
+                </Field>
+                <Field label="Vade Tarihi">
+                  <input
+                    type="date"
+                    value={row.dueDate}
+                    onChange={(e) =>
+                      updateInstallment(index, { dueDate: e.target.value })
+                    }
+                    required
+                    className={inputClass}
+                  />
+                </Field>
+                {installments.length > minInstallmentCount && !paid ? (
+                  <button
+                    type="button"
+                    onClick={() => removeInstallment(index)}
+                    className="self-end rounded-lg p-2 text-zinc-400 hover:text-red-400"
+                    aria-label="Vadeyi kaldır"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                ) : (
+                  <div />
+                )}
+              </div>
+            );
+          })}
           <p
             className={`text-sm ${
               installmentMismatch ? "text-amber-400" : "text-zinc-400"
@@ -1738,6 +1930,23 @@ function Section({
     <div className="space-y-4 rounded-2xl border border-white/10 bg-[#0f0f0f] p-5">
       <h2 className="font-semibold text-white">{title}</h2>
       {children}
+    </div>
+  );
+}
+
+function SummaryRow({
+  label,
+  value,
+  className = "text-zinc-300",
+}: {
+  label: string;
+  value: string;
+  className?: string;
+}) {
+  return (
+    <div className={`flex items-center justify-between gap-3 ${className}`}>
+      <dt>{label}</dt>
+      <dd>{value}</dd>
     </div>
   );
 }

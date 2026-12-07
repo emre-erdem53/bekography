@@ -12,6 +12,7 @@ import type { ShootTypeContent } from "@/lib/package-seed-data";
 import {
   packageHasPrintingStage,
   resolveWorkflowStages,
+  applyItemStageOverride,
 } from "@/lib/package-workflow-stages";
 import {
   mergeWorkflowAction,
@@ -145,9 +146,12 @@ export async function POST(
 
     const scheduleType = item.shootType.package.serviceArea
       .scheduleType as ScheduleType;
-    const stageDefinitions = resolveWorkflowStages(
-      { content: (item.shootType.content ?? {}) as ShootTypeContent },
-      scheduleType,
+    const stageDefinitions = applyItemStageOverride(
+      resolveWorkflowStages(
+        { content: (item.shootType.content ?? {}) as ShootTypeContent },
+        scheduleType,
+      ),
+      postShoot.itemStageTags?.[itemId],
     );
     const validStageIds = new Set(stageDefinitions.map((def) => def.id));
     const hasPrinting = packageHasPrintingStage(stageDefinitions);

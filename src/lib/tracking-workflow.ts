@@ -547,7 +547,7 @@ export function resolveStageDeadlineHint(
     case "baski":
       if (!isPrintingDeadlineApproved(workflow)) {
         return {
-          hint: `Onaydan sonra ${dayCounts.printingDaysAfter} gün`,
+          hint: `Tasarım Onayından Sonra ${dayCounts.printingDaysAfter} Gün`,
         };
       }
       return { label: "Son Gün" };

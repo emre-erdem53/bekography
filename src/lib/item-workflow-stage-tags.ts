@@ -25,7 +25,7 @@ export type ItemWorkflowStageTags = Record<string, string[]>;
 export const WORKFLOW_STAGE_TAG_LABELS: Record<TrackingWorkflowStageId, string> = {
   rezervasyon: "Rezervasyon",
   cekim: "Çekim",
-  dijital: "Dijital",
+  dijital: "Çekilen Dijitaller",
   secim: "Seçim",
   duzenleme: "Düzenleme",
   baski: "Baskı",

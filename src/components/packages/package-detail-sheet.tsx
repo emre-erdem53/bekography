@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { AnimatePresence, LayoutGroup, motion } from "framer-motion";
-import { ChevronLeft } from "lucide-react";
+import { Check, ChevronLeft, Link2 } from "lucide-react";
+import { buildShootTypePath } from "@/lib/package-links";
 import type {
   PackageData,
   ServiceAreaData,
@@ -130,8 +130,6 @@ export function PackageDetailSheet({
 
   const quickRequestDisabled = Boolean(serviceArea?.isCompanionOnly);
 
-  const backHref = "/paketler";
-
   const content =
     serviceArea && pkg && shootType ? (
       <>
@@ -143,16 +141,22 @@ export function PackageDetailSheet({
           }
         >
           <div className="flex items-center justify-between gap-3">
-            <Link
-              href={backHref}
+            <button
+              type="button"
               onClick={onClose}
               className="inline-flex items-center gap-1.5 text-sm font-medium text-zinc-400 transition-colors hover:text-white"
               aria-label="Paketlere dön"
             >
               <ChevronLeft className="h-4 w-4 shrink-0" aria-hidden />
               Paketler
-            </Link>
-            <BekographyBrand size="sm" className="hover:opacity-100" />
+            </button>
+            <div className="flex items-center gap-3">
+              <SharePackageLinkButton
+                path={buildShootTypePath(serviceArea, pkg, shootType)}
+                title={`${serviceArea.title} · ${pkg.title} · ${shootType.label}`}
+              />
+              <BekographyBrand size="sm" className="hover:opacity-100" />
+            </div>
           </div>
         </header>
 
@@ -207,5 +211,46 @@ export function PackageDetailSheet({
         }
       />
     </>
+  );
+}
+
+function SharePackageLinkButton({
+  path,
+  title,
+}: {
+  path: string;
+  title: string;
+}) {
+  const [copied, setCopied] = useState(false);
+
+  async function handleShare() {
+    const url = `${window.location.origin}${path}`;
+    try {
+      if (navigator.share && window.matchMedia("(pointer: coarse)").matches) {
+        await navigator.share({ title, url });
+        return;
+      }
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Paylaşım iptal edildiyse sessizce geç.
+    }
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={() => void handleShare()}
+      className="inline-flex items-center gap-1.5 rounded-full border border-white/15 px-3 py-1.5 text-xs font-medium text-zinc-300 transition-colors hover:border-white/30 hover:text-white"
+      aria-label="Paket linkini kopyala"
+    >
+      {copied ? (
+        <Check className="h-3.5 w-3.5 text-[#93f8b6]" aria-hidden />
+      ) : (
+        <Link2 className="h-3.5 w-3.5" aria-hidden />
+      )}
+      {copied ? "Kopyalandı" : "Linki Paylaş"}
+    </button>
   );
 }

@@ -124,6 +124,7 @@ export function normalizeTrackingData(
     cancellationFeeMax: value.cancellationFeeMax ?? 0,
     discountAmount: value.discountAmount ?? 0,
     discountEnabled: value.discountEnabled ?? false,
+    notes: value.notes ?? "",
     postShoot,
     workflow,
     workflowFlags,

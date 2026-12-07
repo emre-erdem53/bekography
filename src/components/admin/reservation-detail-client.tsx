@@ -460,7 +460,7 @@ export function ReservationDetailClient({
                 </span>
                 <span
                   className={`font-medium ${
-                    isPaid ? "text-zinc-500" : "text-emerald-400"
+                    isPaid ? "text-emerald-400" : "text-red-400"
                   }`}
                 >
                   {formatPrice(row.amount)}

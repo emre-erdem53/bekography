@@ -146,8 +146,10 @@ function getSelectedDiscountItems(items: CartItem[]): CartDiscountItem[] {
 }
 
 export function getCartItemDiscountPrices(item: CartItem, items: CartItem[]) {
-  const discountItems = items.map(toDiscountItem);
-  const index = items.findIndex(
+  // İndirim yalnızca seçili ürünler arasında hesaplanır (sepet toplamıyla aynı).
+  const selected = items.filter((entry) => entry.selected);
+  const discountItems = selected.map(toDiscountItem);
+  const index = selected.findIndex(
     (entry) => entry.shootTypeId === item.shootTypeId,
   );
   return getCartItemEffectivePrices(toDiscountItem(item), index, discountItems);

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { format } from "date-fns";
 import { tr } from "date-fns/locale";
+import { Plus } from "lucide-react";
 
 type DashboardData = {
   stats: {
@@ -47,9 +48,18 @@ export function DashboardClient() {
 
   return (
     <div className="min-w-0 space-y-8">
-      <div>
-        <h1 className="text-xl font-semibold text-white sm:text-2xl">Dashboard</h1>
-        <p className="mt-1 text-sm text-zinc-400">Genel özet ve uyarılar</p>
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-xl font-semibold text-white sm:text-2xl">Dashboard</h1>
+          <p className="mt-1 text-sm text-zinc-400">Genel özet ve uyarılar</p>
+        </div>
+        <Link
+          href="/admin/rezervasyonlar/yeni"
+          className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-white px-5 py-3 text-sm font-semibold text-black transition hover:bg-zinc-200 sm:w-auto"
+        >
+          <Plus className="h-4 w-4" aria-hidden />
+          Yeni Rezervasyon
+        </Link>
       </div>
 
       <div className="grid-safe grid gap-4 sm:grid-cols-2">

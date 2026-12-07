@@ -21,6 +21,7 @@ import type { ScheduleType } from "@/lib/package-types";
 import {
   packageHasPrintingStage,
   resolveWorkflowStages,
+  applyItemStageOverride,
 } from "@/lib/package-workflow-stages";
 import {
   buildProductSnapshotFromShootType,
@@ -174,9 +175,12 @@ function buildPayloadFromReservation(
     hasPrinting: reservationHasPrintingPackage(
       reservation.items.map((item) => ({
         hasPrinting: packageHasPrintingStage(
-          resolveWorkflowStages(
-            shootTypeContentOf(item.shootType),
-            item.shootType.package.serviceArea.scheduleType as ScheduleType,
+          applyItemStageOverride(
+            resolveWorkflowStages(
+              shootTypeContentOf(item.shootType),
+              item.shootType.package.serviceArea.scheduleType as ScheduleType,
+            ),
+            postShoot.itemStageTags?.[item.id],
           ),
         ),
       })),
@@ -211,6 +215,7 @@ function buildPayloadFromReservation(
     ),
     discountAmount: reservation.discountAmount,
     discountEnabled: reservation.discountEnabled,
+    notes: reservation.notes?.trim() ?? "",
     postShoot,
     workflow,
     workflowFlags,
@@ -237,9 +242,9 @@ function buildPayloadFromReservation(
         serviceAreaTitle: snapshot.serviceAreaTitle || serviceArea.title,
       };
       const shootTypeForContent = shootTypeContentOf(item.shootType);
-      const stageDefinitions = resolveWorkflowStages(
-        shootTypeForContent,
-        scheduleType,
+      const stageDefinitions = applyItemStageOverride(
+        resolveWorkflowStages(shootTypeForContent, scheduleType),
+        postShoot.itemStageTags?.[item.id],
       );
       const hasPrinting = packageHasPrintingStage(stageDefinitions);
       const itemWorkflowFlags = getItemWorkflowFlags(postShoot, item.id);

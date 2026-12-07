@@ -17,7 +17,7 @@ export type PackageWorkflowStageDefinition = {
 const BUILTIN_LABELS: Record<PackageWorkflowBuiltinKey, string> = {
   rezervasyon: "Rezervasyon",
   cekim: "Çekim",
-  dijital: "Dijital",
+  dijital: "Çekilen Dijitaller",
   secim: "Seçim",
   duzenleme: "Düzenleme",
   baski: "Baskı",
@@ -56,6 +56,74 @@ export function resolveWorkflowStages(
   if (stages?.length) return stages;
   return defaultBuiltinStageDefinitions(scheduleType);
 }
+
+/**
+ * Rezervasyon bazında süreç aşaması özelleştirmesi. Paket aşamalarından farklı
+ * olarak (ör. salon paketine baskı eklemek veya baskıyı kaldırmak) bu kalemin
+ * etiket kaydında `__stages` anahtarı altında tutulur.
+ * Girdi biçimi: yerleşik aşama anahtarı ("baski") veya "custom:<id>:<başlık>".
+ */
+export const ITEM_STAGES_OVERRIDE_KEY = "__stages";
+
+export function encodeStageDefinition(
+  stage: PackageWorkflowStageDefinition,
+): string {
+  if (stage.kind === "builtin" && stage.builtinKey) return stage.builtinKey;
+  return `custom:${stage.id}:${stage.label}`;
+}
+
+function decodeStageEntry(
+  entry: string,
+  base: PackageWorkflowStageDefinition[],
+): PackageWorkflowStageDefinition | null {
+  if (entry.startsWith("custom:")) {
+    const rest = entry.slice("custom:".length);
+    const separator = rest.indexOf(":");
+    if (separator <= 0) return null;
+    const id = rest.slice(0, separator);
+    const label = rest.slice(separator + 1).trim();
+    if (!label) return null;
+    const existing = base.find((stage) => stage.id === id);
+    return existing ?? { id, label, kind: "custom" };
+  }
+  const builtinKey = entry as PackageWorkflowBuiltinKey;
+  if (!(builtinKey in BUILTIN_LABELS)) return null;
+  const existing = base.find((stage) => stage.builtinKey === builtinKey);
+  return (
+    existing ?? {
+      id: builtinKey,
+      label: BUILTIN_LABELS[builtinKey],
+      kind: "builtin",
+      builtinKey,
+    }
+  );
+}
+
+export function applyItemStageOverride(
+  base: PackageWorkflowStageDefinition[],
+  itemStageTags?: Record<string, string[]> | null,
+): PackageWorkflowStageDefinition[] {
+  const entries = itemStageTags?.[ITEM_STAGES_OVERRIDE_KEY];
+  if (!entries?.length) return base;
+  const decoded = entries
+    .map((entry) => decodeStageEntry(entry, base))
+    .filter((stage): stage is PackageWorkflowStageDefinition => Boolean(stage));
+  return decoded.length > 0 ? decoded : base;
+}
+
+/** Yerleşik aşamaları standart sıraya, özel aşamaları sona yerleştirir. */
+export function sortStageDefinitions(
+  stages: PackageWorkflowStageDefinition[],
+): PackageWorkflowStageDefinition[] {
+  const builtin = TRACKING_WORKFLOW_STAGE_ORDER.flatMap((key) =>
+    stages.filter((stage) => stage.builtinKey === key),
+  );
+  const custom = stages.filter((stage) => stage.kind === "custom");
+  return [...builtin, ...custom];
+}
+
+export const ALL_BUILTIN_STAGE_KEYS = TRACKING_WORKFLOW_STAGE_ORDER;
+export { BUILTIN_LABELS as BUILTIN_STAGE_LABELS };
 
 export function packageHasPrintingStage(
   stages: PackageWorkflowStageDefinition[],

@@ -31,6 +31,9 @@ import type { TrackingWorkflowStageId } from "@/lib/tracking-workflow";
 type ReservationItem = {
   id: string;
   shootDate: string;
+  startTime?: string | null;
+  departureTime?: string | null;
+  readyTime?: string | null;
   location: string;
   productSnapshot: unknown;
   shootType: {
@@ -52,6 +55,7 @@ type Reservation = {
   groomLastName?: string;
   status: ReservationStatus;
   postShoot: unknown;
+  createdAt?: string;
   deletedAt: string | null;
   items: ReservationItem[];
 };
@@ -60,6 +64,49 @@ type YearOption = {
   year: number;
   count: number;
 };
+
+type SortMode = "shoot" | "created" | "alpha";
+
+const SORT_OPTIONS: Array<{ value: SortMode; label: string }> = [
+  { value: "shoot", label: "Çekim tarihi ve saati" },
+  { value: "created", label: "Rezervasyon tarihi" },
+  { value: "alpha", label: "Alfabetik" },
+];
+
+const SORT_STORAGE_KEY = "bekography-admin-reservation-sort";
+
+function earliestShootKey(reservation: Reservation): string {
+  const keys = reservation.items.map((item) => {
+    const date = String(item.shootDate).slice(0, 10);
+    const time =
+      item.startTime || item.departureTime || item.readyTime || "99:99";
+    return `${date} ${time}`;
+  });
+  return keys.sort()[0] ?? "9999-99-99";
+}
+
+function sortReservations(
+  reservations: Reservation[],
+  mode: SortMode,
+): Reservation[] {
+  const sorted = [...reservations];
+  if (mode === "created") {
+    // En yeni oluşturulan en üstte.
+    sorted.sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
+  } else if (mode === "alpha") {
+    sorted.sort((a, b) =>
+      draftReservationDisplayName(a).localeCompare(
+        draftReservationDisplayName(b),
+        "tr",
+      ),
+    );
+  } else {
+    sorted.sort((a, b) =>
+      earliestShootKey(a).localeCompare(earliestShootKey(b)),
+    );
+  }
+  return sorted;
+}
 
 function getReservationListSurfaceClass(reservation: Reservation): string {
   if (reservation.deletedAt) {
@@ -114,9 +161,30 @@ export function ReservationsAdminClient() {
     null,
   );
   const [nameQuery, setNameQuery] = useState("");
+  const [sortMode, setSortMode] = useState<SortMode>("shoot");
+
+  useEffect(() => {
+    try {
+      const stored = window.localStorage.getItem(SORT_STORAGE_KEY);
+      if (stored === "shoot" || stored === "created" || stored === "alpha") {
+        setSortMode(stored);
+      }
+    } catch {
+      // depolama erişilemezse varsayılan sıralama kullanılır
+    }
+  }, []);
+
+  function handleSortChange(mode: SortMode) {
+    setSortMode(mode);
+    try {
+      window.localStorage.setItem(SORT_STORAGE_KEY, mode);
+    } catch {
+      // yok say
+    }
+  }
 
   const filteredReservations = useMemo(() => {
-    return reservations.filter((reservation) => {
+    const filtered = reservations.filter((reservation) => {
       if (
         !showDeletedView &&
         stageFilter &&
@@ -134,7 +202,8 @@ export function ReservationsAdminClient() {
         nameQuery,
       );
     });
-  }, [reservations, stageFilter, nameQuery, showDeletedView]);
+    return sortReservations(filtered, sortMode);
+  }, [reservations, stageFilter, nameQuery, showDeletedView, sortMode]);
 
   useEffect(() => {
     setLoading(true);
@@ -215,26 +284,6 @@ export function ReservationsAdminClient() {
               {showDeletedView ? "Silinen Rezervasyonlar" : "Rezervasyonlar"}
             </h1>
             <div className="flex items-center gap-2">
-              <div className="relative">
-                <select
-                  value={selectedYear}
-                  onChange={(event) =>
-                    handleYearChange(Number(event.target.value))
-                  }
-                  aria-label="Rezervasyon yılı"
-                  className="appearance-none rounded-xl border border-white/10 bg-[#141414] py-1.5 pl-3 pr-8 text-sm font-medium text-white outline-none focus:border-white/30"
-                >
-                  {yearOptions.map((option) => (
-                    <option key={option.year} value={option.year}>
-                      {option.year} ({option.count})
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown
-                  className="pointer-events-none absolute right-2 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400"
-                  aria-hidden
-                />
-              </div>
               <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-xs font-medium tabular-nums text-zinc-300">
                 {selectedYearCount}{" "}
                 {showDeletedView ? "silinen rezervasyon" : "rezervasyon"}
@@ -273,6 +322,59 @@ export function ReservationsAdminClient() {
               </Link>
             </>
           )}
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div
+          role="tablist"
+          aria-label="Rezervasyon yılı"
+          className="flex gap-1.5 overflow-x-auto pb-1"
+        >
+          {[...yearOptions]
+            .sort((a, b) => a.year - b.year)
+            .map((option) => {
+              const active = option.year === selectedYear;
+              return (
+                <button
+                  key={option.year}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => handleYearChange(option.year)}
+                  className={`shrink-0 rounded-xl border px-3.5 py-1.5 text-sm font-medium tabular-nums transition ${
+                    active
+                      ? "border-white bg-white text-black"
+                      : "border-white/10 bg-[#141414] text-zinc-300 hover:border-white/25 hover:text-white"
+                  }`}
+                >
+                  {option.year}
+                  <span
+                    className={`ml-1.5 text-xs ${active ? "text-black/60" : "text-zinc-500"}`}
+                  >
+                    {option.count}
+                  </span>
+                </button>
+              );
+            })}
+        </div>
+        <div className="relative shrink-0">
+          <select
+            value={sortMode}
+            onChange={(event) => handleSortChange(event.target.value as SortMode)}
+            aria-label="Sıralama"
+            className="w-full appearance-none rounded-xl border border-white/10 bg-[#141414] py-1.5 pl-3 pr-8 text-sm text-white outline-none focus:border-white/30 sm:w-auto"
+          >
+            {SORT_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                Sırala: {option.label}
+              </option>
+            ))}
+          </select>
+          <ChevronDown
+            className="pointer-events-none absolute right-2 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400"
+            aria-hidden
+          />
         </div>
       </div>
 

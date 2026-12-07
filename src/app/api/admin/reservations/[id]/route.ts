@@ -282,6 +282,7 @@ export async function PATCH(
           reservationId: id,
           amount: installment.amount,
           dueDate: parseDateOnlyInput(installment.dueDate),
+            paidAt: installment.paidAt ? new Date(installment.paidAt) : null,
           sortOrder: index,
         })),
       });

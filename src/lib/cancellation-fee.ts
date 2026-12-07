@@ -1,11 +1,15 @@
 import { parseDateOnlyInput } from "@/lib/date-only";
 
 export const CANCELLATION_POLICY =
-  "30 günden fazla süre kalan bir çekimi iptal eden taraf karşı tarafa toplam ücretin %50'sini cayma bedeli olarak öder. 30 günden daha az bir süre varsa bu oran %75'tir. Sözleşmedeki mücbir sebeplerle iptal olursa oran %25'tir.";
+  "30 gün ve daha fazla süre kalan bir çekimi iptal eden taraf karşı tarafa toplam ücretin %50'sini cayma bedeli olarak öder. 30 günden daha az bir süre varsa bu oran %75'tir. Mücbir sebeplerle yapılan iptallerde oran %25'tir.";
+
+export const FORCE_MAJEURE_CANCELLATION_NOTE =
+  "Mücbir sebeplerle yapılan iptallerde uygulanır.";
 
 const CANCELLATION_FEE_THRESHOLD_DAYS = 30;
 export const CANCELLATION_FEE_RATE_BEYOND_30 = 0.5;
 export const CANCELLATION_FEE_RATE_WITHIN_30 = 0.75;
+export const CANCELLATION_FEE_RATE_FORCE_MAJEURE = 0.25;
 
 const RATE_BEYOND_THRESHOLD = CANCELLATION_FEE_RATE_BEYOND_30;
 const RATE_WITHIN_THRESHOLD = CANCELLATION_FEE_RATE_WITHIN_30;
@@ -34,7 +38,7 @@ export function resolveCancellationFeeRate(
   const msPerDay = 24 * 60 * 60 * 1000;
   const daysUntil = Math.ceil((shootDate.getTime() - ref.getTime()) / msPerDay);
 
-  if (daysUntil > CANCELLATION_FEE_THRESHOLD_DAYS) {
+  if (daysUntil >= CANCELLATION_FEE_THRESHOLD_DAYS) {
     return RATE_BEYOND_THRESHOLD;
   }
 
@@ -65,10 +69,10 @@ export function calculateCancellationFeeMax(
 export function describeCancellationFeeRate(rate: number): string {
   const percent = Math.round(rate * 100);
   if (rate === RATE_BEYOND_THRESHOLD) {
-    return `%${percent} (çekime 30 günden fazla var)`;
+    return `%${percent} (çekime 30 gün veya daha fazla var)`;
   }
   if (rate === RATE_WITHIN_THRESHOLD) {
-    return `%${percent} (çekime 30 gün veya daha az var)`;
+    return `%${percent} (çekime 30 günden az var)`;
   }
   return `%${percent}`;
 }
