@@ -88,6 +88,10 @@ export function ensureInstallmentPlan(
   while (next.length < minCount) {
     next.push({ amount: 0, dueDate: "", paidAt: null });
   }
+  // Hepsi ödenmişken toplam arttıysa fark kaybolmasın: yeni vade aç.
+  if (next.every(isPaid) && total > sumPaidInstallments(next)) {
+    next.push({ amount: 0, dueDate: "", paidAt: null });
+  }
   return rebalanceInstallments(fillMissingDueDates(next), total);
 }
 

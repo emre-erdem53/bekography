@@ -23,6 +23,8 @@ export type ReservationItemInput = {
   arrivalTime?: string | null;
   startTime?: string | null;
   endTime?: string | null;
+  /** Kaydedilecek satırın önceden üretilmiş kimliği. */
+  id?: string;
   itemKey?: string;
   workflowStageTags?: ItemWorkflowStageTags;
 };
@@ -45,6 +47,7 @@ function mapItemBase(
   productSnapshot: ReservationProductSnapshot,
 ) {
   return {
+    ...(item.id ? { id: item.id } : {}),
     reservationId,
     shootTypeId: item.shootTypeId,
     paymentType: item.paymentType,
@@ -88,6 +91,7 @@ export function mapReservationItemCreatesForNewReservation(
   productSnapshots: Map<string, ReservationProductSnapshot>,
 ) {
   return items.map((item) => ({
+    ...(item.id ? { id: item.id } : {}),
     shootTypeId: item.shootTypeId,
     paymentType: item.paymentType,
     unitPrice: item.unitPrice,

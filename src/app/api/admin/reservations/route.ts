@@ -18,7 +18,7 @@ import {
   loadProductSnapshotsForItems,
   mapReservationItemCreatesForNewReservation,
 } from "@/lib/reservation-item-snapshots";
-import { remapItemStageTagsByKeys } from "@/lib/item-workflow-stage-tags";
+import { remapRecordByItemKeys } from "@/lib/item-workflow-stage-tags";
 import {
   buildYearOptions,
   getCurrentReservationYear,
@@ -165,6 +165,7 @@ export async function POST(request: Request) {
     }
 
     const productSnapshots = await loadProductSnapshotsForItems(data.items);
+    const itemsWithIds = data.items.map((item) => ({ ...item, id: nanoid(24) }));
     const nameFields = reservationNameFieldsFromInput(data);
     const cancellationFeeMax = calculateCancellationFeeMax(
       data.totalPrice,
@@ -188,7 +189,7 @@ export async function POST(request: Request) {
         notes: data.notes ?? null,
         items: {
           create: mapReservationItemCreatesForNewReservation(
-            data.items,
+            itemsWithIds,
             productSnapshots,
           ),
         },
@@ -215,14 +216,12 @@ export async function POST(request: Request) {
     });
 
     const keyToId = new Map(
-      data.items
-        .map((item, index) => [
-          item.itemKey ?? `${item.shootTypeId}:${index}`,
-          reservation.items[index]?.id ?? "",
-        ] as const)
-        .filter(([, id]) => Boolean(id)),
+      itemsWithIds.map((item, index) => [
+        item.itemKey ?? `${item.shootTypeId}:${index}`,
+        item.id,
+      ]),
     );
-    const remappedTags = remapItemStageTagsByKeys(
+    const remappedTags = remapRecordByItemKeys(
       data.postShoot.itemStageTags,
       keyToId,
     );

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
+import { nanoid } from "nanoid";
 import { calculateCancellationFeeMax, getEarliestShootDateInput } from "@/lib/cancellation-fee";
 import { parseDateOnlyInput, toDateInputValue } from "@/lib/date-only";
 import { requireAdmin } from "@/lib/admin-auth";
@@ -16,7 +17,8 @@ import {
   updateReservationStatusSchema,
 } from "@/lib/validations";
 import { buildReservationItemCreates } from "@/lib/reservation-item-snapshots";
-import { remapItemStageTagsByKeys } from "@/lib/item-workflow-stage-tags";
+import { remapRecordByItemKeys } from "@/lib/item-workflow-stage-tags";
+import { parsePostShootSnapshot } from "@/lib/post-shoot";
 import { reservationNameFieldsFromInput } from "@/lib/reservation-utils";
 
 export async function GET(
@@ -232,45 +234,47 @@ export async function PATCH(
         existingItems.map((item) => [item.shootTypeId, item.productSnapshot]),
       );
 
+      const itemsWithIds = data.items.map((item) => ({
+        ...item,
+        id: nanoid(24),
+      }));
+
       await prisma.reservationItem.deleteMany({ where: { reservationId: id } });
       const itemCreates = await buildReservationItemCreates(
         id,
-        data.items,
+        itemsWithIds,
         preservedSnapshots,
       );
       await prisma.reservationItem.createMany({
         data: itemCreates,
       });
 
-      if (data.postShoot?.itemStageTags) {
-        const recreatedItems = await prisma.reservationItem.findMany({
-          where: { reservationId: id },
-          orderBy: { shootDate: "asc" },
-        });
-        const keyToId = new Map(
-          data.items
-            .map((item, index) => [
-              item.itemKey ?? `${item.shootTypeId}:${index}`,
-              recreatedItems[index]?.id ?? "",
-            ] as const)
-            .filter(([, itemId]) => Boolean(itemId)),
-        );
-        const remappedTags = remapItemStageTagsByKeys(
-          data.postShoot.itemStageTags,
-          keyToId,
-        );
-        if (remappedTags) {
-          await prisma.reservation.update({
-            where: { id },
-            data: {
-              postShoot: {
-                ...data.postShoot,
-                itemStageTags: remappedTags,
-              },
-            },
-          });
-        }
-      }
+      // Satırlar yeniden oluşturulduğu için etiketler ve süreç ilerlemesi yeni
+      // kimliklere taşınır; aksi halde düzenleme sonrası ilerleme sıfırlanır.
+      const keyToId = new Map(
+        itemsWithIds.map((item, index) => [
+          item.itemKey ?? `${item.shootTypeId}:${index}`,
+          item.id,
+        ]),
+      );
+      const basePostShoot =
+        data.postShoot ?? parsePostShootSnapshot(existing.postShoot);
+      await prisma.reservation.update({
+        where: { id },
+        data: {
+          postShoot: {
+            ...basePostShoot,
+            itemStageTags: remapRecordByItemKeys(
+              basePostShoot.itemStageTags,
+              keyToId,
+            ),
+            itemWorkflows: remapRecordByItemKeys(
+              basePostShoot.itemWorkflows,
+              keyToId,
+            ),
+          },
+        },
+      });
     }
 
     if (data.installments) {

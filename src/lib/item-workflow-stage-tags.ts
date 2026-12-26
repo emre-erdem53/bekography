@@ -108,15 +108,17 @@ export function getEditableStagesForShootType(
   return adminOptionsFromStageDefinitions(definitions);
 }
 
-export function remapItemStageTagsByKeys(
-  itemStageTags: Record<string, ItemWorkflowStageTags> | undefined,
+/** Form anahtarlarını kayıt kimliklerine çevirir; silinen paketler atılır. */
+export function remapRecordByItemKeys<T>(
+  record: Record<string, T> | undefined,
   keyToId: Map<string, string>,
-): Record<string, ItemWorkflowStageTags> | undefined {
-  if (!itemStageTags) return undefined;
+): Record<string, T> | undefined {
+  if (!record) return undefined;
 
-  const next: Record<string, ItemWorkflowStageTags> = {};
-  for (const [key, tags] of Object.entries(itemStageTags)) {
-    next[keyToId.get(key) ?? key] = tags;
+  const next: Record<string, T> = {};
+  for (const [key, value] of Object.entries(record)) {
+    const id = keyToId.get(key);
+    if (id) next[id] = value;
   }
   return next;
 }

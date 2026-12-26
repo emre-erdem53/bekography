@@ -73,6 +73,7 @@ import {
   SECOND_PACKAGE_DISCOUNT_RATE,
   type CartDiscountItem,
 } from "@/lib/cart-bundle-discount";
+import { sortBySchedule } from "@/lib/schedule-sort";
 
 const TIME_STEP_SECONDS = 900;
 const DEFAULT_READY_TIME = "12:30";
@@ -183,23 +184,6 @@ function classifyScheduleConflicts(
   }
 
   return { timeOverlaps, sameDayOnly };
-}
-
-/** Aynı gündeki paketleri saate göre sıralamak için anahtar. */
-function itemSortKey(item: SelectedItem): string {
-  const time =
-    item.startTime || item.departureTime || item.readyTime || "99:99";
-  return `${item.shootDate || "9999-99-99"} ${time}`;
-}
-
-function sortItemsBySchedule(items: SelectedItem[]): SelectedItem[] {
-  return items
-    .map((item, index) => ({ item, index }))
-    .sort((a, b) => {
-      const diff = itemSortKey(a.item).localeCompare(itemSortKey(b.item));
-      return diff !== 0 ? diff : a.index - b.index;
-    })
-    .map(({ item }) => item);
 }
 
 function isActiveRecord(value: unknown): boolean {
@@ -453,7 +437,7 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
           setDiscountEnabled(draft.discountEnabled);
           setNotes(draft.notes ?? "");
           setPostShoot(parsePostShootSnapshot(draft.postShoot));
-          setItems(draft.items);
+          setItems(sortBySchedule(draft.items));
           setInstallments(
             draft.installments.length > 0
               ? draft.installments
@@ -495,7 +479,7 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
         setNotes(reservation.notes ?? "");
         setPostShoot(parsePostShootSnapshot(reservation.postShoot));
         setItems(
-          reservation.items.map(
+          sortBySchedule<SelectedItem>(reservation.items.map(
             (item: {
               id: string;
               shootType: {
@@ -556,7 +540,7 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
               endTime: item.endTime ?? "",
             };
             },
-          ),
+          )),
         );
         setInstallments(
           reservation.installments?.length > 0
@@ -659,7 +643,7 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
             };
           },
         );
-        setItems(sortItemsBySchedule(mapped));
+        setItems(sortBySchedule(mapped));
         const total = mapped.reduce((sum, i) => sum + i.agreedUnitPrice, 0);
         setTotalPrice(total);
         setInstallments(
@@ -863,11 +847,20 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
     const minCount = defaultInstallmentCount(
       items.map((item) => item.paymentType),
     );
-    setInstallments((prev) =>
-      prev.length >= minCount
-        ? prev
-        : ensureInstallmentPlan(prev, expectedPayable, minCount),
+    const previousDefault = defaultInstallmentCount(
+      previous.split(",") as PaymentType[],
     );
+    setInstallments((prev) => {
+      if (prev.length < minCount) {
+        return ensureInstallmentPlan(prev, expectedPayable, minCount);
+      }
+      // Vade sayısı otomatik oluşan haldeyse yeni tipin varsayılanına indir.
+      const untouched =
+        prev.length === previousDefault && !prev.some((row) => row.paidAt);
+      return untouched && prev.length > minCount
+        ? ensureInstallmentPlan(prev.slice(0, minCount), expectedPayable, minCount)
+        : prev;
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading, paymentTypesSignature]);
 
@@ -954,7 +947,7 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
       endTime: "",
     };
 
-    const nextItems = sortItemsBySchedule([...items, newItem]);
+    const nextItems = sortBySchedule([...items, newItem]);
     setItems(nextItems);
     applyPostShootSync(nextItems);
   }
@@ -976,7 +969,7 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
   /** Tarih/saat alanından çıkınca paketleri saat sırasına diz. */
   function resortItems() {
     setItems((prev) => {
-      const sorted = sortItemsBySchedule(prev);
+      const sorted = sortBySchedule(prev);
       return sorted.every((item, index) => item === prev[index]) ? prev : sorted;
     });
   }

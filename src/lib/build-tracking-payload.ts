@@ -6,6 +6,7 @@ import {
 } from "@/lib/constants";
 import { calculateCancellationFeeMax } from "@/lib/cancellation-fee";
 import { toDateInputValue } from "@/lib/date-only";
+import { sortBySchedule } from "@/lib/schedule-sort";
 import { getPaymentTypeLabels } from "@/lib/site-settings";
 import { getSiteSettings } from "@/lib/site-settings-store";
 import { formatCoupleName } from "@/lib/reservation-utils";
@@ -133,9 +134,10 @@ async function persistLegacyProductSnapshots(
 }
 
 function buildPayloadFromReservation(
-  reservation: ReservationWithTracking,
+  source: ReservationWithTracking,
   paymentLabels: ReturnType<typeof getPaymentTypeLabels>,
 ): TrackingData {
+  const reservation = { ...source, items: sortBySchedule(source.items) };
   const completedStatuses = new Set(
     reservation.statusHistory.map((entry) => entry.status),
   );

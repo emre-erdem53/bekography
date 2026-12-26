@@ -13,6 +13,13 @@ import {
   type TrackingWorkflowStageId,
 } from "@/lib/tracking-workflow";
 import { formatDateOnlyDisplay, toDateInputValue } from "@/lib/date-only";
+import {
+  applyItemStageOverride,
+  packageHasPrintingStage,
+  resolveWorkflowStages,
+} from "@/lib/package-workflow-stages";
+import type { ShootTypeContent } from "@/lib/package-seed-data";
+import type { ScheduleType } from "@/lib/package-types";
 
 export type ReservationListItem = {
   id: string;
@@ -21,9 +28,14 @@ export type ReservationListItem = {
   productSnapshot: unknown;
   shootType: {
     label: string;
+    content?: unknown;
     package: {
       title: string;
-      serviceArea: { title: string; accentColor?: string };
+      serviceArea: {
+        title: string;
+        accentColor?: string;
+        scheduleType?: string;
+      };
     };
   };
 };
@@ -72,10 +84,23 @@ function buildItemWorkflowView(
     reservation.items.map((row) => row.id),
   );
 
+  // Detay sayfasıyla aynı aşamalar: paket tanımı + siparişe özel bölümler.
+  const stageDefinitions = applyItemStageOverride(
+    resolveWorkflowStages(
+      { content: (item.shootType.content ?? {}) as ShootTypeContent },
+      item.shootType.package.serviceArea.scheduleType as
+        | ScheduleType
+        | undefined,
+    ),
+    postShoot.itemStageTags?.[item.id],
+  );
+
   return buildTrackingWorkflowView({
     shootDate: new Date(item.shootDate),
     postShoot,
     workflow: getItemWorkflowFlags(postShoot, item.id),
+    stageDefinitions,
+    hasPrinting: packageHasPrintingStage(stageDefinitions),
   });
 }
 

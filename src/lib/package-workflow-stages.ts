@@ -122,7 +122,9 @@ export function sortStageDefinitions(
   return [...builtin, ...custom];
 }
 
-export const ALL_BUILTIN_STAGE_KEYS = TRACKING_WORKFLOW_STAGE_ORDER;
+// Bu modül tracking-workflow ile döngüsel import içinde: ondan gelen değerler
+// yalnızca fonksiyon içinde okunmalı. Modül seviyesinde okumak, yükleme
+// sırasına göre "before initialization" hatasıyla sayfayı çökertir.
 export { BUILTIN_LABELS as BUILTIN_STAGE_LABELS };
 
 export function packageHasPrintingStage(

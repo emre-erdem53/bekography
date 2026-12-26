@@ -7,7 +7,6 @@ import type { ServiceAreaData } from "@/lib/package-types";
 import { findShootTypeContext } from "@/lib/shoot-type-context";
 import {
   adminOptionsFromStageDefinitions,
-  ALL_BUILTIN_STAGE_KEYS,
   applyItemStageOverride,
   BUILTIN_STAGE_LABELS,
   encodeStageDefinition,
@@ -17,6 +16,7 @@ import {
   sortStageDefinitions,
   type PackageWorkflowStageDefinition,
 } from "@/lib/package-workflow-stages";
+import { TRACKING_WORKFLOW_STAGE_ORDER } from "@/lib/tracking-workflow";
 import { PostShootTagsEditor } from "@/components/admin/post-shoot-section-editor";
 
 /** Rezervasyon ve çekim aşamaları her pakette zorunludur. */
@@ -54,7 +54,7 @@ export function ReservationPackageStageTagsEditor({
   const definitions = applyItemStageOverride(baseStages, stageTags);
   const stages = adminOptionsFromStageDefinitions(definitions);
 
-  const missingBuiltins = ALL_BUILTIN_STAGE_KEYS.filter(
+  const missingBuiltins = TRACKING_WORKFLOW_STAGE_ORDER.filter(
     (key) => !definitions.some((stage) => stage.builtinKey === key),
   );
 
@@ -100,7 +100,7 @@ export function ReservationPackageStageTagsEditor({
       setAddingCustom(true);
       return;
     }
-    const builtinKey = value as (typeof ALL_BUILTIN_STAGE_KEYS)[number];
+    const builtinKey = value as (typeof TRACKING_WORKFLOW_STAGE_ORDER)[number];
     commitStages([
       ...definitions,
       {
