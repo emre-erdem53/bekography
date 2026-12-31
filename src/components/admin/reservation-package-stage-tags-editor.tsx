@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Plus, X } from "lucide-react";
 import type { ItemWorkflowStageTags } from "@/lib/item-workflow-stage-tags";
 import type { ServiceAreaData } from "@/lib/package-types";
@@ -32,6 +32,7 @@ type ReservationPackageStageTagsEditorProps = {
   accentColor?: string;
   stageTags: ItemWorkflowStageTags;
   onChange: (stageTags: ItemWorkflowStageTags) => void;
+  footer?: ReactNode;
 };
 
 export function ReservationPackageStageTagsEditor({
@@ -43,6 +44,7 @@ export function ReservationPackageStageTagsEditor({
   accentColor,
   stageTags,
   onChange,
+  footer,
 }: ReservationPackageStageTagsEditorProps) {
   const [customLabel, setCustomLabel] = useState("");
   const [addingCustom, setAddingCustom] = useState(false);
@@ -202,6 +204,7 @@ export function ReservationPackageStageTagsEditor({
           </div>
         ) : null}
       </div>
+      {footer}
     </div>
   );
 }

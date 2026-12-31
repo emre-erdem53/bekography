@@ -74,6 +74,12 @@ import {
   type CartDiscountItem,
 } from "@/lib/cart-bundle-discount";
 import { sortBySchedule } from "@/lib/schedule-sort";
+import { ReservationPresetControls } from "@/components/admin/reservation-preset-controls";
+import {
+  pickItemPreset,
+  type ReservationPresetMap,
+  type ReservationPresetSection,
+} from "@/lib/reservation-presets";
 
 const TIME_STEP_SECONDS = 900;
 const DEFAULT_READY_TIME = "12:30";
@@ -186,6 +192,26 @@ function classifyScheduleConflicts(
   return { timeOverlaps, sameDayOnly };
 }
 
+/** Yeni eklenen paketlere, varsa kayıtlı süreç etiketlerini yerleştirir. */
+function seedStageTagsFromPresets(
+  postShoot: PostShootSnapshot,
+  newItems: SelectedItem[],
+  presets: ReservationPresetMap,
+): PostShootSnapshot {
+  const seeded = newItems.flatMap((item) => {
+    const tags = presets[item.shootTypeId]?.tags;
+    return tags ? [[item.itemKey, structuredClone(tags)] as const] : [];
+  });
+  if (seeded.length === 0) return postShoot;
+  return {
+    ...postShoot,
+    itemStageTags: {
+      ...postShoot.itemStageTags,
+      ...Object.fromEntries(seeded),
+    },
+  };
+}
+
 function isActiveRecord(value: unknown): boolean {
   return (value as { isActive?: boolean }).isActive !== false;
 }
@@ -262,6 +288,7 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
     emptyPostShootSnapshot(),
   );
   const [serviceAreas, setServiceAreas] = useState<ServiceAreaData[]>([]);
+  const [presets, setPresets] = useState<ReservationPresetMap>({});
   const [existingDateConflicts, setExistingDateConflicts] = useState<
     ShootDateConflict[]
   >([]);
@@ -407,7 +434,21 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
 
   useEffect(() => {
     async function load() {
-      const packagesRes = await fetch("/api/admin/packages");
+      const [packagesRes, loadedPresets] = await Promise.all([
+        fetch("/api/admin/packages"),
+        fetch("/api/admin/reservation-presets")
+          .then((res) =>
+            res.ok ? (res.json() as Promise<ReservationPresetMap>) : null,
+          )
+          .catch(() => null),
+      ]);
+      const presetMap = loadedPresets ?? {};
+      setPresets(presetMap);
+      if (!loadedPresets) {
+        setError(
+          "Kayıtlı paket ayarları yüklenemedi; paketler standart haliyle eklenecek. Sayfayı yenileyip tekrar deneyebilirsiniz.",
+        );
+      }
       const loadedServiceAreas =
         (await packagesRes.json()) as ServiceAreaData[];
       setServiceAreas(
@@ -618,6 +659,9 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
             const itemDate = item.shootDate
               ? toDateInputValue(item.shootDate)
               : defaultDate;
+            // Ödeme tipi, şehir ve fiyat müşterinin talebinden; saatler
+            // paketin kayıtlı ayarından gelir.
+            const preset = presetMap[item.shootType.id]?.item;
             return {
               itemKey: nanoid(10),
               shootTypeId: item.shootType.id,
@@ -633,17 +677,24 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
                 item.shootType.package.accentColor || serviceArea.accentColor,
               shootDate: itemDate,
               shootContent: item.shootType.label,
-              readyTime: DEFAULT_READY_TIME,
+              readyTime: preset?.readyTime || DEFAULT_READY_TIME,
               location: request.city ?? "",
               agreedUnitPrice: listPrice,
-              departureTime: outdoor ? OUTDOOR_DEFAULT_DEPARTURE_TIME : "",
-              arrivalTime: outdoor ? OUTDOOR_DEFAULT_ARRIVAL_TIME : "",
-              startTime: outdoor ? "" : "",
-              endTime: outdoor ? "" : "",
+              departureTime: outdoor
+                ? (preset?.departureTime ?? OUTDOOR_DEFAULT_DEPARTURE_TIME)
+                : "",
+              arrivalTime: outdoor
+                ? (preset?.arrivalTime ?? OUTDOOR_DEFAULT_ARRIVAL_TIME)
+                : "",
+              startTime: outdoor ? "" : (preset?.startTime ?? ""),
+              endTime: outdoor ? "" : (preset?.endTime ?? ""),
             };
           },
         );
         setItems(sortBySchedule(mapped));
+        setPostShoot((prev) =>
+          seedStageTagsFromPresets(prev, mapped, presetMap),
+        );
         const total = mapped.reduce((sum, i) => sum + i.agreedUnitPrice, 0);
         setTotalPrice(total);
         setInstallments(
@@ -757,25 +808,6 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
       router.push(backHref);
     }
   }
-
-  useEffect(() => {
-    if (serviceAreas.length === 0 || items.length === 0) {
-      return;
-    }
-    if (reservationId) return;
-    if (!requestId) return;
-    setPostShoot(
-      syncPostShootWithItems(
-        emptyPostShootSnapshot(),
-        items.map((item) => ({
-          shootTypeId: item.shootTypeId,
-          serviceAreaTitle: item.serviceAreaTitle,
-          itemKey: item.itemKey,
-        })),
-        serviceAreas,
-      ),
-    );
-  }, [serviceAreas, requestId, reservationId, items]);
 
   useEffect(() => {
     if (loading || serviceAreas.length === 0 || items.length === 0) return;
@@ -923,6 +955,12 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
 
     const { serviceArea, package: pkg, shootType } = context;
     const outdoor = isOutdoorScheduleType(serviceArea.scheduleType);
+    const preset = presets[shootType.id]?.item;
+    const paymentType = preset?.paymentType ?? "pesin";
+    // Fiyat kayıtlı ayardan değil, her zaman paketin güncel fiyatından gelir.
+    const listPrice = usesInstallmentPricing(paymentType)
+      ? shootType.installmentPrice
+      : shootType.cashPrice;
 
     const newItem: SelectedItem = {
       itemKey: nanoid(10),
@@ -932,23 +970,28 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
       serviceAreaId: serviceArea.id,
       serviceAreaSlug: serviceArea.slug,
       serviceAreaTitle: serviceArea.title,
-      paymentType: "pesin",
-      unitPrice: shootType.cashPrice,
+      paymentType,
+      unitPrice: listPrice,
       label: shootType.label,
       accentColor: pkg.accentColor || serviceArea.accentColor,
       shootDate: defaultShootDate || items[items.length - 1]?.shootDate || "",
       shootContent: shootType.label,
-      readyTime: DEFAULT_READY_TIME,
-      location: "",
-      agreedUnitPrice: shootType.cashPrice,
-      departureTime: outdoor ? OUTDOOR_DEFAULT_DEPARTURE_TIME : "",
-      arrivalTime: outdoor ? OUTDOOR_DEFAULT_ARRIVAL_TIME : "",
-      startTime: "",
-      endTime: "",
+      readyTime: preset?.readyTime || DEFAULT_READY_TIME,
+      location: preset?.location ?? "",
+      agreedUnitPrice: listPrice,
+      departureTime: outdoor
+        ? (preset?.departureTime ?? OUTDOOR_DEFAULT_DEPARTURE_TIME)
+        : "",
+      arrivalTime: outdoor
+        ? (preset?.arrivalTime ?? OUTDOOR_DEFAULT_ARRIVAL_TIME)
+        : "",
+      startTime: outdoor ? "" : (preset?.startTime ?? ""),
+      endTime: outdoor ? "" : (preset?.endTime ?? ""),
     };
 
     const nextItems = sortBySchedule([...items, newItem]);
     setItems(nextItems);
+    setPostShoot((prev) => seedStageTagsFromPresets(prev, [newItem], presets));
     applyPostShootSync(nextItems);
   }
 
@@ -972,6 +1015,48 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
       const sorted = sortBySchedule(prev);
       return sorted.every((item, index) => item === prev[index]) ? prev : sorted;
     });
+  }
+
+  /** Kutunun o anki içeriğini yalnızca bu paket (çekim türü) için kaydeder. */
+  async function savePreset(
+    item: SelectedItem,
+    section: ReservationPresetSection,
+  ) {
+    const data =
+      section === "item"
+        ? pickItemPreset(item)
+        : (postShoot.itemStageTags?.[item.itemKey] ??
+          emptyItemWorkflowStageTags());
+    const response = await fetch("/api/admin/reservation-presets", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ shootTypeId: item.shootTypeId, section, data }),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error ?? "Kaydedilemedi");
+    setPresets((prev) => ({
+      ...prev,
+      [item.shootTypeId]: { ...prev[item.shootTypeId], [section]: result.data },
+    }));
+  }
+
+  async function resetPreset(
+    item: SelectedItem,
+    section: ReservationPresetSection,
+  ) {
+    const response = await fetch("/api/admin/reservation-presets", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ shootTypeId: item.shootTypeId, section }),
+    });
+    if (!response.ok) {
+      const result = await response.json().catch(() => ({}));
+      throw new Error(result.error ?? "Kayıt silinemedi");
+    }
+    setPresets((prev) => ({
+      ...prev,
+      [item.shootTypeId]: { ...prev[item.shootTypeId], [section]: undefined },
+    }));
   }
 
   function updateItemStageTags(itemKey: string, stageTags: ItemWorkflowStageTags) {
@@ -1596,6 +1681,13 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
                     </>
                   )}
                 </div>
+                <ReservationPresetControls
+                  packageLabel={`${item.serviceAreaTitle} · ${item.packageTitle} · ${item.label}`}
+                  hint="Saatler, lokasyon ve ödeme tipi kaydedilir; çekim günü ve fiyat kaydedilmez."
+                  hasPreset={Boolean(presets[item.shootTypeId]?.item)}
+                  onSave={() => savePreset(item, "item")}
+                  onReset={() => resetPreset(item, "item")}
+                />
               </div>
             );
           })}
@@ -1641,6 +1733,15 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
                   emptyItemWorkflowStageTags()
                 }
                 onChange={(tags) => updateItemStageTags(item.itemKey, tags)}
+                footer={
+                  <ReservationPresetControls
+                    packageLabel={`${item.serviceAreaTitle} · ${item.packageTitle} · ${item.label}`}
+                    hint="Bu paketin tüm etiketleri ve süreç bölümleri birlikte kaydedilir."
+                    hasPreset={Boolean(presets[item.shootTypeId]?.tags)}
+                    onSave={() => savePreset(item, "tags")}
+                    onReset={() => resetPreset(item, "tags")}
+                  />
+                }
               />
             ))}
           </div>

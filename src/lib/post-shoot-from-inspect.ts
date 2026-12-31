@@ -172,7 +172,21 @@ export function syncPostShootWithInspectItems(
   options?: { forceReset?: boolean },
 ): PostShootSnapshot {
   if (current.source === "manual" && !options?.forceReset) {
-    return current;
+    // Elle düzenlenen etiketler korunur; sonradan eklenen paketler ise boş
+    // kalmasın diye kendi varsayılan etiketleriyle doldurulur.
+    const missing = items.flatMap((item) =>
+      item.itemKey && !current.itemStageTags?.[item.itemKey]
+        ? [{ itemKey: item.itemKey, shootTypeId: item.shootTypeId }]
+        : [],
+    );
+    if (missing.length === 0) return current;
+    return {
+      ...current,
+      itemStageTags: {
+        ...current.itemStageTags,
+        ...syncItemStageTagsForItems(undefined, missing, serviceAreas),
+      },
+    };
   }
 
   const built = buildPostShootFromInspect(items, serviceAreas);
