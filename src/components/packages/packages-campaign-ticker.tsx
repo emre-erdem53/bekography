@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  CAMPAIGN_END_MARK,
   formatCampaignBody,
   PACKAGES_CAMPAIGNS,
 } from "@/lib/packages-campaigns";
@@ -22,12 +21,12 @@ function TickerSegment({ duplicate = false }: { duplicate?: boolean }) {
             aria-hidden={repeat > 0 || undefined}
             className="inline-flex items-center gap-10 pr-10 sm:gap-14 sm:pr-14 motion-reduce:[&[aria-hidden]]:hidden"
           >
-            <span>
+            <span className="inline-flex items-center gap-2">
+              <span
+                className="h-1.5 w-1.5 shrink-0 rounded-full bg-current"
+                aria-hidden
+              />
               {formatCampaignBody(campaign)}
-              <span className="select-none px-1 text-white/35" aria-hidden>
-                {" "}
-                {CAMPAIGN_END_MARK}
-              </span>
             </span>
           </span>
         )),
