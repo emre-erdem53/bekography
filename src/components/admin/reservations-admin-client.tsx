@@ -6,14 +6,14 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { format } from "date-fns";
 import { tr } from "date-fns/locale";
 import type { ReservationStatus } from "@prisma/client";
-import { ChevronDown, Trash2 } from "lucide-react";
+import { Archive, Plus, Trash2 } from "lucide-react";
+import { ReservationCharts } from "@/components/admin/reservation-charts";
+import { ReservationListToolbar } from "@/components/admin/reservation-list-toolbar";
 import { ReservationStatusFilters } from "@/components/admin/reservation-status-filters";
 import {
   deleteReservation,
   restoreReservation,
 } from "@/components/admin/reservation-status-actions";
-import { matchesReservationNameQuery } from "@/lib/reservation-admin-filters";
-import { buildAdminListHref } from "@/lib/admin-list-navigation";
 import {
   formatReservationListLocation,
   formatReservationListShootDate,
@@ -22,10 +22,18 @@ import {
   reservationMatchesWorkflowStage,
   type ReservationListColoredSegment,
 } from "@/lib/reservation-list";
-import { RESERVATION_STATUS_LABELS } from "@/lib/constants";
+import {
+  EMPTY_FILTERS,
+  countActiveFilters,
+  getTodayKey,
+  isReservationSortMode,
+  matchesReservationFilters,
+  sortReservationList,
+  type ReservationFilters,
+  type ReservationSortMode,
+} from "@/lib/reservation-list-filters";
+import { RESERVATION_STATUS_LABELS, type PaymentType } from "@/lib/constants";
 import { draftReservationDisplayName } from "@/lib/reservation-draft";
-import { resolvePersonFirstName } from "@/lib/reservation-utils";
-import { getCurrentReservationYear } from "@/lib/reservation-year";
 import type { TrackingWorkflowStageId } from "@/lib/tracking-workflow";
 
 type ReservationItem = {
@@ -35,12 +43,13 @@ type ReservationItem = {
   departureTime?: string | null;
   readyTime?: string | null;
   location: string;
+  paymentType: PaymentType;
   productSnapshot: unknown;
   shootType: {
     label: string;
     package: {
       title: string;
-      serviceArea: { title: string; accentColor?: string };
+      serviceArea: { title: string; accentColor?: string; sortOrder?: number };
     };
   };
 };
@@ -57,6 +66,12 @@ type Reservation = {
   postShoot: unknown;
   createdAt?: string;
   deletedAt: string | null;
+  bridePhone: string;
+  groomPhone: string;
+  totalPrice: number;
+  discountAmount: number;
+  discountEnabled: boolean;
+  installments: { amount: number; dueDate: string; paidAt: string | null }[];
   items: ReservationItem[];
 };
 
@@ -65,48 +80,35 @@ type YearOption = {
   count: number;
 };
 
-type SortMode = "shoot" | "created" | "alpha";
+type SortOption = { value: ReservationSortMode; label: string };
 
-const SORT_OPTIONS: Array<{ value: SortMode; label: string }> = [
-  { value: "shoot", label: "Çekim tarihi ve saati" },
-  { value: "created", label: "Rezervasyon tarihi" },
-  { value: "alpha", label: "Alfabetik" },
+const UPCOMING_SORT_OPTIONS: SortOption[] = [
+  { value: "shoot", label: "Yakın tarihten uzağa" },
+  { value: "shoot-desc", label: "Uzak tarihten yakına" },
+  { value: "created", label: "Son eklenen önce" },
+  { value: "alpha", label: "Alfabetik (A-Z)" },
 ];
 
-const SORT_STORAGE_KEY = "bekography-admin-reservation-sort";
+const ARCHIVE_SORT_OPTIONS: SortOption[] = [
+  { value: "shoot", label: "Çekim tarihi: eskiden yeniye" },
+  { value: "shoot-desc", label: "Çekim tarihi: yeniden eskiye" },
+  { value: "created", label: "Son eklenen önce" },
+  { value: "alpha", label: "Alfabetik (A-Z)" },
+];
 
-function earliestShootKey(reservation: Reservation): string {
-  const keys = reservation.items.map((item) => {
-    const date = String(item.shootDate).slice(0, 10);
-    const time =
-      item.startTime || item.departureTime || item.readyTime || "99:99";
-    return `${date} ${time}`;
-  });
-  return keys.sort()[0] ?? "9999-99-99";
+const LIST_PATH = "/admin/rezervasyonlar";
+const ARCHIVE_PATH = "/admin/rezervasyonlar/arsiv";
+
+function archiveHref(year: number | null, deleted: boolean): string {
+  const params = new URLSearchParams();
+  if (deleted) params.set("view", "silinenler");
+  if (year) params.set("year", String(year));
+  const query = params.toString();
+  return query ? `${ARCHIVE_PATH}?${query}` : ARCHIVE_PATH;
 }
 
-function sortReservations(
-  reservations: Reservation[],
-  mode: SortMode,
-): Reservation[] {
-  const sorted = [...reservations];
-  if (mode === "created") {
-    // En yeni oluşturulan en üstte.
-    sorted.sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
-  } else if (mode === "alpha") {
-    sorted.sort((a, b) =>
-      draftReservationDisplayName(a).localeCompare(
-        draftReservationDisplayName(b),
-        "tr",
-      ),
-    );
-  } else {
-    sorted.sort((a, b) =>
-      earliestShootKey(a).localeCompare(earliestShootKey(b)),
-    );
-  }
-  return sorted;
-}
+const secondaryButtonClass =
+  "inline-flex flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-white/15 bg-black/40 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-white/10 sm:flex-none";
 
 function getReservationListSurfaceClass(reservation: Reservation): string {
   if (reservation.deletedAt) {
@@ -146,120 +148,136 @@ function ReservationTitle({ reservation }: { reservation: Reservation }) {
   );
 }
 
-export function ReservationsAdminClient() {
+/**
+ * `upcoming`: ana ekran, bugünden itibaren çekimi olan rezervasyonlar ve grafikler.
+ * `archive`: geçmiş ve gelecek tüm rezervasyonlar, yıl sekmeleri, iş aşaması.
+ */
+export function ReservationsAdminClient({
+  mode,
+}: {
+  mode: "upcoming" | "archive";
+}) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const currentYear = getCurrentReservationYear();
-  const selectedYear = Number(searchParams.get("year")) || currentYear;
-  const showDeletedView = searchParams.get("view") === "silinenler";
+  const isArchive = mode === "archive";
+  const selectedYear = isArchive
+    ? Number(searchParams.get("year")) || null
+    : null;
+  const showDeletedView =
+    isArchive && searchParams.get("view") === "silinenler";
+  const [today] = useState(() => getTodayKey());
   const [reservations, setReservations] = useState<Reservation[]>([]);
-  const [yearOptions, setYearOptions] = useState<YearOption[]>([
-    { year: currentYear, count: 0 },
-  ]);
+  const [yearOptions, setYearOptions] = useState<YearOption[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [stageFilter, setStageFilter] = useState<TrackingWorkflowStageId | null>(
     null,
   );
-  const [nameQuery, setNameQuery] = useState("");
-  const [sortMode, setSortMode] = useState<SortMode>("shoot");
+  const [query, setQuery] = useState("");
+  const [filters, setFilters] = useState<ReservationFilters>(EMPTY_FILTERS);
+  const [sortMode, setSortMode] = useState<ReservationSortMode>("shoot");
+  const sortStorageKey = `bekography-admin-reservation-sort-${mode}`;
 
   useEffect(() => {
     try {
-      const stored = window.localStorage.getItem(SORT_STORAGE_KEY);
-      if (stored === "shoot" || stored === "created" || stored === "alpha") {
-        setSortMode(stored);
-      }
+      const stored = window.localStorage.getItem(sortStorageKey);
+      if (isReservationSortMode(stored)) setSortMode(stored);
     } catch {
       // depolama erişilemezse varsayılan sıralama kullanılır
     }
-  }, []);
+  }, [sortStorageKey]);
 
-  function handleSortChange(mode: SortMode) {
-    setSortMode(mode);
+  function handleSortChange(next: ReservationSortMode) {
+    setSortMode(next);
     try {
-      window.localStorage.setItem(SORT_STORAGE_KEY, mode);
+      window.localStorage.setItem(sortStorageKey, next);
     } catch {
       // yok say
     }
   }
 
   const filteredReservations = useMemo(() => {
-    const filtered = reservations.filter((reservation) => {
-      if (
-        !showDeletedView &&
-        stageFilter &&
-        !reservationMatchesWorkflowStage(reservation, stageFilter)
-      ) {
-        return false;
+    const filtered = reservations.filter(
+      (reservation) =>
+        (!stageFilter ||
+          reservationMatchesWorkflowStage(reservation, stageFilter)) &&
+        matchesReservationFilters(reservation, filters, query, today),
+    );
+    return sortReservationList(
+      filtered,
+      sortMode,
+      isArchive ? undefined : today,
+    );
+  }, [reservations, stageFilter, filters, query, today, sortMode, isArchive]);
+
+  const serviceOptions = useMemo(() => {
+    const services = new Map<string, { color: string; order: number }>();
+    for (const reservation of reservations) {
+      for (const item of reservation.items) {
+        const area = item.shootType.package.serviceArea;
+        services.set(area.title, {
+          color: area.accentColor || "#a1a1aa",
+          order: area.sortOrder ?? 0,
+        });
       }
-      return matchesReservationNameQuery(
-        {
-          brideName: reservation.brideName,
-          brideFirstName: reservation.brideFirstName,
-          groomName: reservation.groomName,
-          groomFirstName: reservation.groomFirstName,
-        },
-        nameQuery,
-      );
-    });
-    return sortReservations(filtered, sortMode);
-  }, [reservations, stageFilter, nameQuery, showDeletedView, sortMode]);
+    }
+    return [...services]
+      .map(([title, value]) => ({ title, ...value }))
+      .sort((a, b) => a.order - b.order);
+  }, [reservations]);
 
   useEffect(() => {
+    let cancelled = false;
     setLoading(true);
+    setLoadError(false);
     setStageFilter(null);
-    setNameQuery("");
-    const params = new URLSearchParams({ year: String(selectedYear) });
-    if (showDeletedView) {
-      params.set("view", "silinenler");
-    }
+    const params = new URLSearchParams();
+    if (!isArchive) params.set("scope", "upcoming");
+    if (selectedYear) params.set("year", String(selectedYear));
+    if (showDeletedView) params.set("view", "silinenler");
     fetch(`/api/admin/reservations?${params.toString()}`)
-      .then((res) => res.json())
-      .then((data) => {
-        if (Array.isArray(data)) {
-          setReservations(data);
-          return;
-        }
-        setReservations(data.reservations ?? []);
-        if (Array.isArray(data.yearOptions)) {
-          const options = data.yearOptions as YearOption[];
-          if (!options.some((option) => option.year === selectedYear)) {
-            setYearOptions(
-              [
-                ...options,
-                { year: selectedYear, count: data.reservations?.length ?? 0 },
-              ].sort((a, b) => b.year - a.year),
-            );
-          } else {
-            setYearOptions(options);
-          }
-        }
+      .then((res) => {
+        if (!res.ok) throw new Error("reservations");
+        return res.json();
       })
-      .finally(() => setLoading(false));
-  }, [selectedYear, showDeletedView]);
+      .then((data) => {
+        if (cancelled) return;
+        setReservations(data.reservations ?? []);
+        setYearOptions(data.yearOptions ?? []);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setReservations([]);
+        setLoadError(true);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isArchive, selectedYear, showDeletedView]);
 
-  function handleYearChange(year: number) {
-    const href = buildAdminListHref("/admin/rezervasyonlar", {
-      year,
-      view: showDeletedView ? "silinenler" : undefined,
-      currentYear,
-    });
-    router.push(href);
+  function handleFiltersChange(next: ReservationFilters) {
+    setFilters(next);
+    // Tarih aralığı seçili yılın dışına taşabilir; aramayı tüm yıllarda yap.
+    if ((next.from || next.to) && selectedYear) {
+      router.push(archiveHref(null, showDeletedView));
+    }
   }
 
-  const deletedViewHref = buildAdminListHref("/admin/rezervasyonlar", {
-    year: selectedYear,
-    view: "silinenler",
-    currentYear,
-  });
-  const activeViewHref = buildAdminListHref("/admin/rezervasyonlar", {
-    year: selectedYear,
-    currentYear,
-  });
+  function handleYearChange(year: number | null) {
+    setFilters((current) => ({ ...current, from: "", to: "" }));
+    router.push(archiveHref(year, showDeletedView));
+  }
 
-  const selectedYearCount =
-    yearOptions.find((option) => option.year === selectedYear)?.count ??
-    reservations.length;
+  const isFiltered =
+    Boolean(query.trim()) ||
+    stageFilter !== null ||
+    countActiveFilters(filters) > 0;
+  const countLabel = isFiltered
+    ? `${filteredReservations.length} / ${reservations.length}`
+    : String(reservations.length);
 
   async function handleDelete(id: string) {
     const deleted = await deleteReservation(id);
@@ -281,43 +299,50 @@ export function ReservationsAdminClient() {
         <div>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <h1 className="text-xl font-semibold text-white sm:text-2xl">
-              {showDeletedView ? "Silinen Rezervasyonlar" : "Rezervasyonlar"}
+              {showDeletedView
+                ? "Silinen Rezervasyonlar"
+                : isArchive
+                  ? "Rezervasyon Arşivi"
+                  : "Rezervasyonlar"}
             </h1>
-            <div className="flex items-center gap-2">
+            {!loading ? (
               <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-xs font-medium tabular-nums text-zinc-300">
-                {selectedYearCount}{" "}
-                {showDeletedView ? "silinen rezervasyon" : "rezervasyon"}
+                {countLabel} rezervasyon
               </span>
-            </div>
+            ) : null}
           </div>
           <p className="mt-1 text-sm text-zinc-400">
             {showDeletedView
               ? "Silinen rezervasyonları görüntüleyin ve geri getirin"
-              : selectedYear < currentYear
-                ? `${selectedYear} yılına ait aktif rezervasyonlar`
-                : "Aktif ve tamamlanan rezervasyonları yönetin"}
+              : isArchive
+                ? "Geçmiş ve gelecek tüm rezervasyonlar"
+                : "Bugün ve sonrasındaki çekimler"}
           </p>
         </div>
-        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
-          {showDeletedView ? (
-            <Link
-              href={activeViewHref}
-              className="inline-flex w-full items-center justify-center rounded-xl border border-white/15 bg-black/40 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-white/10 sm:w-auto"
-            >
-              Aktif Liste
-            </Link>
+        <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+          {isArchive ? (
+            <>
+              <Link href={LIST_PATH} className={secondaryButtonClass}>
+                Gelecek Rezervasyonlar
+              </Link>
+              <Link
+                href={archiveHref(selectedYear, !showDeletedView)}
+                className={secondaryButtonClass}
+              >
+                {showDeletedView ? "Arşive Dön" : "Silinenler"}
+              </Link>
+            </>
           ) : (
             <>
-              <Link
-                href={deletedViewHref}
-                className="inline-flex w-full items-center justify-center rounded-xl border border-white/15 bg-black/40 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-white/10 sm:w-auto"
-              >
-                Silinenler
+              <Link href={ARCHIVE_PATH} className={secondaryButtonClass}>
+                <Archive className="h-4 w-4" aria-hidden />
+                Arşiv
               </Link>
               <Link
                 href="/admin/rezervasyonlar/yeni"
-                className="inline-flex w-full items-center justify-center rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-black sm:w-auto"
+                className="inline-flex flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-black sm:flex-none"
               >
+                <Plus className="h-4 w-4" aria-hidden />
                 Yeni Rezervasyon
               </Link>
             </>
@@ -325,97 +350,82 @@ export function ReservationsAdminClient() {
         </div>
       </div>
 
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      {isArchive ? (
         <div
-          role="tablist"
+          role="group"
           aria-label="Rezervasyon yılı"
           className="flex gap-1.5 overflow-x-auto pb-1"
         >
-          {[...yearOptions]
-            .sort((a, b) => a.year - b.year)
-            .map((option) => {
-              const active = option.year === selectedYear;
-              return (
-                <button
-                  key={option.year}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => handleYearChange(option.year)}
-                  className={`shrink-0 rounded-xl border px-3.5 py-1.5 text-sm font-medium tabular-nums transition ${
-                    active
-                      ? "border-white bg-white text-black"
-                      : "border-white/10 bg-[#141414] text-zinc-300 hover:border-white/25 hover:text-white"
-                  }`}
+          {[
+            {
+              year: null,
+              count: yearOptions.reduce((sum, option) => sum + option.count, 0),
+            },
+            ...[...yearOptions].sort((a, b) => a.year - b.year),
+          ].map((option) => {
+            const active = option.year === selectedYear;
+            return (
+              <button
+                key={option.year ?? "all"}
+                type="button"
+                aria-pressed={active}
+                onClick={() => handleYearChange(option.year)}
+                className={`shrink-0 rounded-xl border px-3.5 py-1.5 text-sm font-medium tabular-nums transition ${
+                  active
+                    ? "border-white bg-white text-black"
+                    : "border-white/10 bg-[#141414] text-zinc-300 hover:border-white/25 hover:text-white"
+                }`}
+              >
+                {option.year ?? "Tümü"}
+                <span
+                  className={`ml-1.5 text-xs ${active ? "text-black/60" : "text-zinc-500"}`}
                 >
-                  {option.year}
-                  <span
-                    className={`ml-1.5 text-xs ${active ? "text-black/60" : "text-zinc-500"}`}
-                  >
-                    {option.count}
-                  </span>
-                </button>
-              );
-            })}
+                  {option.count}
+                </span>
+              </button>
+            );
+          })}
         </div>
-        <div className="relative shrink-0">
-          <select
-            value={sortMode}
-            onChange={(event) => handleSortChange(event.target.value as SortMode)}
-            aria-label="Sıralama"
-            className="w-full appearance-none rounded-xl border border-white/10 bg-[#141414] py-1.5 pl-3 pr-8 text-sm text-white outline-none focus:border-white/30 sm:w-auto"
-          >
-            {SORT_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                Sırala: {option.label}
-              </option>
-            ))}
-          </select>
-          <ChevronDown
-            className="pointer-events-none absolute right-2 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400"
-            aria-hidden
-          />
-        </div>
-      </div>
+      ) : null}
 
-      {!loading && reservations.length > 0 && !showDeletedView ? (
+      {!isArchive && !loading && !loadError ? (
+        <ReservationCharts reservations={reservations} today={today} />
+      ) : null}
+
+      {isArchive && !loading && reservations.length > 0 && !showDeletedView ? (
         <ReservationStatusFilters
           reservations={reservations}
           stageFilter={stageFilter}
-          nameQuery={nameQuery}
           onStageFilterChange={setStageFilter}
-          onNameQueryChange={setNameQuery}
-          onClearFilters={() => {
-            setStageFilter(null);
-            setNameQuery("");
-          }}
+          onClearFilters={() => setStageFilter(null)}
         />
       ) : null}
 
-      {!loading && reservations.length > 0 && showDeletedView ? (
-        <label className="block">
-          <span className="mb-1.5 block text-xs font-medium text-zinc-400">
-            Gelin veya damat adı
-          </span>
-          <input
-            type="search"
-            value={nameQuery}
-            onChange={(event) => setNameQuery(event.target.value)}
-            placeholder="Ad veya soyad yazın..."
-            className="w-full rounded-xl border border-white/10 bg-black px-4 py-3 text-sm text-white outline-none placeholder:text-zinc-600 focus:border-white/30"
-          />
-        </label>
-      ) : null}
+      <ReservationListToolbar
+        query={query}
+        onQueryChange={setQuery}
+        sortMode={sortMode}
+        sortOptions={isArchive ? ARCHIVE_SORT_OPTIONS : UPCOMING_SORT_OPTIONS}
+        onSortChange={handleSortChange}
+        filters={filters}
+        onFiltersChange={handleFiltersChange}
+        serviceOptions={serviceOptions}
+        today={today}
+      />
 
       {loading ? (
         <p className="text-zinc-400">Yükleniyor...</p>
+      ) : loadError ? (
+        <p role="alert" className="text-red-400">
+          Rezervasyonlar yüklenemedi. Sayfayı yenileyip tekrar deneyin.
+        </p>
       ) : reservations.length === 0 ? (
         <p className="text-zinc-400">
           {showDeletedView
             ? "Silinen rezervasyon bulunmuyor."
-            : selectedYear < currentYear
-              ? `${selectedYear} yılı için rezervasyon bulunmuyor.`
-              : "Rezervasyon bulunmuyor."}
+            : isArchive
+              ? "Rezervasyon bulunmuyor."
+              : "Bugün ve sonrası için rezervasyon bulunmuyor. Geçmiş kayıtlar arşivde."}
         </p>
       ) : filteredReservations.length === 0 ? (
         <p className="text-zinc-400">
@@ -672,28 +682,6 @@ export function ReservationsAdminClient() {
           </div>
         </>
       )}
-    </div>
-  );
-}
-
-function CoupleNames({
-  brideFirstName,
-  brideName,
-  groomFirstName,
-  groomName,
-}: {
-  brideFirstName?: string;
-  brideName: string;
-  groomFirstName?: string;
-  groomName: string;
-}) {
-  const bride = resolvePersonFirstName(brideFirstName, brideName);
-  const groom = resolvePersonFirstName(groomFirstName, groomName);
-
-  return (
-    <div className="text-white">
-      <p>{bride}</p>
-      <p className="text-zinc-400">{groom}</p>
     </div>
   );
 }

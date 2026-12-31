@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import { X } from "lucide-react";
 import type { TrackingWorkflowStageId } from "@/lib/tracking-workflow";
 import {
@@ -29,21 +29,16 @@ type ReservationStatusFiltersProps = {
     }>;
   }>;
   stageFilter: TrackingWorkflowStageId | null;
-  nameQuery: string;
   onStageFilterChange: (stage: TrackingWorkflowStageId | null) => void;
-  onNameQueryChange: (query: string) => void;
   onClearFilters: () => void;
 };
 
 export function ReservationStatusFilters({
   reservations,
   stageFilter,
-  nameQuery,
   onStageFilterChange,
-  onNameQueryChange,
   onClearFilters,
 }: ReservationStatusFiltersProps) {
-  const searchRef = useRef<HTMLInputElement>(null);
   const chipRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const stageCounts = useMemo(
@@ -51,38 +46,13 @@ export function ReservationStatusFilters({
     [reservations],
   );
 
-  const hasActiveFilters = stageFilter !== null || nameQuery.trim().length > 0;
+  const hasActiveFilters = stageFilter !== null;
 
   const focusChip = useCallback((index: number) => {
     const total = RESERVATION_ADMIN_FILTER_STAGES.length + 1;
     const next = ((index % total) + total) % total;
     chipRefs.current[next]?.focus();
   }, []);
-
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      const target = event.target as HTMLElement | null;
-      const isTypingField =
-        target?.tagName === "INPUT" ||
-        target?.tagName === "TEXTAREA" ||
-        target?.tagName === "SELECT" ||
-        target?.isContentEditable;
-
-      if (event.key === "Escape" && hasActiveFilters) {
-        event.preventDefault();
-        onClearFilters();
-        return;
-      }
-
-      if (event.key === "/" && !isTypingField) {
-        event.preventDefault();
-        searchRef.current?.focus();
-      }
-    }
-
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [hasActiveFilters, onClearFilters]);
 
   return (
     <section
@@ -93,8 +63,7 @@ export function ReservationStatusFilters({
         <div>
           <h2 className="text-sm font-medium text-white">İş aşamasına göre filtrele</h2>
           <p className="mt-1 text-xs text-zinc-500">
-            Kutucuğa tıklayın veya odaklandıktan sonra ok tuşlarıyla gezinin. Arama
-            için <kbd className="rounded border border-white/10 px-1">/</kbd>
+            Kutucuğa tıklayın veya odaklandıktan sonra ok tuşlarıyla gezinin.
           </p>
         </div>
         {hasActiveFilters ? (
@@ -183,19 +152,6 @@ export function ReservationStatusFilters({
         })}
       </div>
 
-      <label className="block">
-        <span className="mb-1.5 block text-xs font-medium text-zinc-400">
-          Gelin veya damat adı
-        </span>
-        <input
-          ref={searchRef}
-          type="search"
-          value={nameQuery}
-          onChange={(event) => onNameQueryChange(event.target.value)}
-          placeholder="Ad veya soyad yazın..."
-          className="w-full rounded-xl border border-white/10 bg-black px-4 py-3 text-sm text-white outline-none placeholder:text-zinc-600 focus:border-white/30"
-        />
-      </label>
     </section>
   );
 }

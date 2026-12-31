@@ -1,4 +1,5 @@
 import { ReservationStatus } from "@prisma/client";
+import { getTodayKey } from "@/lib/reservation-list-filters";
 
 export const INACTIVE_RESERVATION_STATUSES: ReservationStatus[] = [
   "taslak",
@@ -7,7 +8,7 @@ export const INACTIVE_RESERVATION_STATUSES: ReservationStatus[] = [
 ];
 
 export function getCurrentReservationYear(): number {
-  return new Date().getFullYear();
+  return Number(getTodayKey().slice(0, 4));
 }
 
 export function parseReservationYearParam(value: string | null): number | null {

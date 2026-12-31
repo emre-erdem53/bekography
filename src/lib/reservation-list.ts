@@ -113,7 +113,10 @@ export function formatReservationListShootDate(items: ReservationListItem[]) {
         new Date(a).getTime() - new Date(b).getTime(),
     );
 
-  if (dates.length === 1) {
+  // Aynı güne birden fazla paket: "29 Ara — 29 Ara" yerine tek tarih.
+  if (
+    toDateInputValue(dates[0]) === toDateInputValue(dates[dates.length - 1])
+  ) {
     return formatDateOnlyDisplay(dates[0]);
   }
 

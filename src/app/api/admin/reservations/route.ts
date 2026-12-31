@@ -12,6 +12,7 @@ import {
   getTrackingUrl,
 } from "@/lib/reservations";
 import { reservationNameFieldsFromInput } from "@/lib/reservation-utils";
+import { getTodayKey } from "@/lib/reservation-list-filters";
 import { formatZodError } from "@/lib/validation-errors";
 import { createReservationSchema } from "@/lib/validations";
 import {
@@ -79,9 +80,33 @@ export async function GET(request: Request) {
 
   try {
     const { searchParams } = new URL(request.url);
+
+    // Ana liste: bugünden itibaren çekimi olanlar (tüm yıllar) ve taslaklar.
+    if (searchParams.get("scope") === "upcoming") {
+      const reservations = await prisma.reservation.findMany({
+        where: {
+          deletedAt: null,
+          status: { not: "iptal" },
+          OR: [
+            { status: "taslak" },
+            {
+              items: {
+                some: {
+                  shootDate: { gte: new Date(`${getTodayKey()}T00:00:00Z`) },
+                },
+              },
+            },
+          ],
+        },
+        orderBy: { createdAt: "desc" },
+        include: reservationListInclude,
+      });
+      return NextResponse.json({ reservations });
+    }
+
     const currentYear = getCurrentReservationYear();
-    const selectedYear =
-      parseReservationYearParam(searchParams.get("year")) ?? currentYear;
+    // Yıl verilmezse tüm yıllar.
+    const selectedYear = parseReservationYearParam(searchParams.get("year"));
     const showDeleted = searchParams.get("view") === "silinenler";
 
     const yearRows = await loadReservationYearRows();
@@ -89,12 +114,14 @@ export async function GET(request: Request) {
       showDeleted ? row.deletedAt !== null : row.deletedAt === null,
     );
     const yearOptions = buildYearOptions(rowsForView, currentYear);
-    const reservationIds = await loadReservationIdsForYear(selectedYear);
+    const reservationIds = selectedYear
+      ? await loadReservationIdsForYear(selectedYear)
+      : null;
 
-    const reservations = reservationIds.length
+    const reservations = reservationIds?.length !== 0
       ? await prisma.reservation.findMany({
           where: {
-            id: { in: reservationIds },
+            ...(reservationIds ? { id: { in: reservationIds } } : {}),
             deletedAt: showDeleted ? { not: null } : null,
           },
           orderBy: showDeleted

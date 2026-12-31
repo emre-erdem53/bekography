@@ -49,9 +49,8 @@ export function getAdminPageTitle(pathname: string) {
   if (pathname.startsWith("/admin/talepler")) return "Talepler";
   if (pathname.startsWith("/admin/takvim")) return "Takvimim";
   if (pathname.includes("/rezervasyonlar/yeni")) return "Yeni Rezervasyon";
-  if (pathname.startsWith("/admin/rezervasyonlar/gecmis")) return "Geçmiş Rezervasyonlar";
+  if (pathname.startsWith("/admin/rezervasyonlar/arsiv")) return "Rezervasyon Arşivi";
   if (pathname.includes("/duzenle")) return "Rezervasyon Düzenle";
-  if (pathname.startsWith("/admin/rezervasyonlar/silinenler")) return "Rezervasyonlar";
   if (pathname.match(/^\/admin\/rezervasyonlar\/[^/]+$/)) return "Müşteri Önizlemesi";
   if (pathname.startsWith("/admin/rezervasyonlar")) return "Rezervasyonlar";
   if (pathname.startsWith("/admin/medya")) return "Medya Kütüphanesi";
