@@ -28,12 +28,11 @@ function renderPage() {
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#000000">
-<title>Yenileniyoruz | Bekography</title>
+<title>Bekography</title>
 <link rel="icon" href="/favicon.ico">
 <link rel="preload" href="/packages-intro-poster.jpg" as="image">
 <style>
 @font-face{font-family:Gilroy;src:url(/fonts/Gilroy-Medium.ttf);font-display:swap}
-@font-face{font-family:Operetta;src:url(/fonts/operetta-18-bold.ttf);font-display:swap}
 @font-face{font-family:Andes;src:url(/fonts/andes.ttf);font-display:swap}
 *{box-sizing:border-box;margin:0}
 body{background:#000;color:#fff;font-family:Gilroy,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
@@ -48,8 +47,8 @@ main{position:relative;min-height:100vh;min-height:100dvh;display:flex;flex-dire
 .brand b{display:block;font:400 34px/1 Andes,Gilroy,sans-serif;letter-spacing:.025em}
 .brand small{display:block;margin-top:5px;font-size:9px;line-height:1;letter-spacing:.34em;color:rgba(255,255,255,.55)}
 .copy{max-width:640px;text-shadow:0 2px 24px rgba(0,0,0,.6)}
-h1{font:italic 400 clamp(44px,11vw,84px)/1.05 Operetta,Georgia,serif}
-.copy p{margin-top:22px;font-size:clamp(17px,4.4vw,21px);line-height:1.55;color:rgba(255,255,255,.88)}
+h1{font-size:clamp(21px,5.6vw,32px);font-weight:400;line-height:1.5;text-wrap:balance}
+.copy p{margin-top:12px;font-size:clamp(16px,4.2vw,20px);line-height:1.5;color:rgba(255,255,255,.75)}
 .contact{width:100%;max-width:520px}
 .contact p{font-size:14px;color:rgba(255,255,255,.7)}
 .links{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:16px}
@@ -74,8 +73,8 @@ h1{font:italic 400 clamp(44px,11vw,84px)/1.05 Operetta,Georgia,serif}
 <main>
 <div class="brand"><img src="/logo/logo-white.svg" alt=""><span><b>bekography</b><small>FOTOĞRAF &amp; FİLM</small></span></div>
 <div class="copy">
-<h1>Yenileniyoruz</h1>
-<p>${escapeHtml(getMaintenanceMessage())}<br>Çok yakında tekrar buradayız.</p>
+<h1>${escapeHtml(getMaintenanceMessage())}</h1>
+<p>Çok yakında tekrar buradayız.</p>
 </div>
 <div class="contact">
 <p>Rezervasyon ve sorularınız için bize ulaşabilirsiniz.</p>
