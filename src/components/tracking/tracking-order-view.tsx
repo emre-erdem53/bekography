@@ -313,6 +313,7 @@ export function CustomerTrackingView({ data }: { data: TrackingData }) {
   );
 }
 
+/** Yönetim panelindeki önizleme: sayfa kabuğu olmadan yalnızca içerik. */
 export function TrackingOrderView({
   data,
   exportRef,
@@ -325,14 +326,14 @@ export function TrackingOrderView({
   includeProductDetails?: boolean;
 }) {
   return (
-    <TrackingPageShell>
+    <div className="min-w-0 pb-16 text-white">
       <TrackingOrderBody
         data={data}
         exportRef={exportRef}
         sectionsTagsOnly={sectionsTagsOnly}
         includeProductDetails={includeProductDetails}
       />
-    </TrackingPageShell>
+    </div>
   );
 }
 

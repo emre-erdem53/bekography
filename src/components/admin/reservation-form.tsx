@@ -74,6 +74,10 @@ import {
   type CartDiscountItem,
 } from "@/lib/cart-bundle-discount";
 import { sortBySchedule } from "@/lib/schedule-sort";
+import {
+  ReservationTrackingAdmin,
+  type ReservationTrackingMeta,
+} from "@/components/admin/reservation-tracking-admin";
 import { ReservationPresetControls } from "@/components/admin/reservation-preset-controls";
 import {
   pickItemPreset,
@@ -288,6 +292,8 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
     emptyPostShootSnapshot(),
   );
   const [serviceAreas, setServiceAreas] = useState<ServiceAreaData[]>([]);
+  const [trackingMeta, setTrackingMeta] =
+    useState<ReservationTrackingMeta | null>(null);
   const [presets, setPresets] = useState<ReservationPresetMap>({});
   const [existingDateConflicts, setExistingDateConflicts] = useState<
     ShootDateConflict[]
@@ -461,6 +467,14 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
         );
         const reservation = await reservationRes.json();
         setIsDraft(reservation.status === "taslak");
+        if (reservationRes.ok && reservation.status !== "taslak") {
+          setTrackingMeta({
+            trackingUrl: reservation.trackingUrl,
+            status: reservation.status,
+            completedAt: reservation.completedAt ?? null,
+            statusHistory: reservation.statusHistory ?? [],
+          });
+        }
 
         if (isReservationDraftPayload(reservation.draftPayload)) {
           const draft = reservation.draftPayload;
@@ -789,9 +803,20 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
   async function handleBackClick(
     event: React.MouseEvent<HTMLAnchorElement>,
   ) {
-    if (!dirty || (isEditing && !isDraft)) return;
+    if (!dirty) return;
 
     event.preventDefault();
+    if (isEditing && !isDraft) {
+      if (
+        window.confirm(
+          "Kaydedilmemiş değişiklikler var. Kaydetmeden çıkmak istiyor musunuz?",
+        )
+      ) {
+        router.push(backHref);
+      }
+      return;
+    }
+
     const shouldSave = window.confirm(
       "Girdiğiniz bilgiler kaybolacak. Taslak olarak kaydedip çıkmak ister misiniz?",
     );
@@ -996,6 +1021,7 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
   }
 
   function removeItem(index: number) {
+    markDirty();
     const nextItems = items.filter((_, i) => i !== index);
     setItems(nextItems);
     applyPostShootSync(nextItems);
@@ -1060,6 +1086,7 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
   }
 
   function updateItemStageTags(itemKey: string, stageTags: ItemWorkflowStageTags) {
+    markDirty();
     setPostShoot((prev) => ({
       ...prev,
       itemStageTags: {
@@ -1236,7 +1263,7 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
           onClick={handleBackClick}
           className="text-sm text-zinc-400 hover:text-white"
         >
-          ← {isEditing && !isDraft ? "Rezervasyon detayı" : "Rezervasyonlar"}
+          ← {isEditing && !isDraft ? "Müşteri Önizlemesi" : "Rezervasyonlar"}
         </Link>
         <p className="mt-2 text-xs uppercase tracking-widest text-zinc-500">
           Sipariş Formu
@@ -1395,6 +1422,20 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
             </label>
           </div>
         </div>
+      ) : null}
+
+      {reservationId && trackingMeta ? (
+        <ReservationTrackingAdmin
+          reservationId={reservationId}
+          meta={trackingMeta}
+          visibleItemIds={items.map((item) => item.itemKey)}
+          onWorkflowChange={(updated) =>
+            setPostShoot((prev) => ({
+              ...prev,
+              itemWorkflows: updated.itemWorkflows,
+            }))
+          }
+        />
       ) : null}
 
       <Section title="1. Müşteri Bilgileri">

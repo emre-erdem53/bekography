@@ -78,7 +78,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-clip">
           <ApprovedRequestAlerts />
           <div className="min-w-0 flex-1 p-4 sm:p-6 md:p-8">{children}</div>
         </main>

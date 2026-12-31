@@ -324,6 +324,11 @@ export async function buildTrackingPayloadBySlug(
   );
 }
 
+/**
+ * Yalnızca yönetim paneli için. Müşteri erişim kısıtları (silinmiş, iptal,
+ * link süresi dolmuş) burada uygulanmaz; yönetici tüm siparişleri görebilir.
+ * Müşteri tarafı `buildTrackingPayloadBySlug` kullanır.
+ */
 export async function buildTrackingPayloadById(
   id: string,
 ): Promise<TrackingData | null> {
@@ -335,13 +340,7 @@ export async function buildTrackingPayloadById(
     getSiteSettings(),
   ]);
 
-  if (!reservation || reservation.status === "iptal" || reservation.deletedAt) {
-    return null;
-  }
-
-  if (!isReservationTrackingAccessible(reservation)) {
-    return null;
-  }
+  if (!reservation) return null;
 
   await persistLegacyProductSnapshots(reservation.items);
 

@@ -51,8 +51,8 @@ export function getAdminPageTitle(pathname: string) {
   if (pathname.includes("/rezervasyonlar/yeni")) return "Yeni Rezervasyon";
   if (pathname.startsWith("/admin/rezervasyonlar/gecmis")) return "Geçmiş Rezervasyonlar";
   if (pathname.includes("/duzenle")) return "Rezervasyon Düzenle";
-  if (pathname.includes("/ozet")) return "Müşteri Önizlemesi";
-  if (pathname.match(/^\/admin\/rezervasyonlar\/[^/]+$/)) return "Rezervasyon";
+  if (pathname.startsWith("/admin/rezervasyonlar/silinenler")) return "Rezervasyonlar";
+  if (pathname.match(/^\/admin\/rezervasyonlar\/[^/]+$/)) return "Müşteri Önizlemesi";
   if (pathname.startsWith("/admin/rezervasyonlar")) return "Rezervasyonlar";
   if (pathname.startsWith("/admin/medya")) return "Medya Kütüphanesi";
   if (pathname.startsWith("/admin/ayarlar")) return "Ayarlar";
@@ -122,7 +122,7 @@ export function AdminNav({ onNavigate }: { onNavigate?: () => void }) {
 
 export function AdminSidebar() {
   return (
-    <aside className="hidden h-screen w-64 shrink-0 flex-col border-r border-white/10 bg-[#0a0a0a] md:flex">
+    <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-white/10 bg-[#0a0a0a] md:flex">
       <AdminNav />
     </aside>
   );
