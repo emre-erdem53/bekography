@@ -1,4 +1,3 @@
-import { sanitizeTurkishMobileInput } from "@/lib/phone-utils";
 
 export function getTrackingUrl(slug: string) {
   const base =
@@ -91,15 +90,6 @@ export function normalizeTcKimlik(value: string) {
 }
 
 /** Türkiye cep telefonu: 0530 171 42 22 */
-export function formatTurkishPhone(value: string): string {
-  const digits = sanitizeTurkishMobileInput(value);
-  if (digits.length === 10) {
-    return `0${digits.slice(0, 3)} ${digits.slice(3, 6)} ${digits.slice(6, 8)} ${digits.slice(8)}`;
-  }
-  const trimmed = value.trim();
-  return trimmed || "—";
-}
-
 export function formatPersonDisplayName(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length <= 1) return name.trim() || "—";

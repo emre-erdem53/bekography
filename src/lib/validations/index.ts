@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { isValidHexColor, normalizeHexColor } from "@/lib/color-utils";
 import {
-  isValidTurkishMobilePhone,
-  normalizeTurkishMobileForStorage,
+  isValidPhone,
+  sanitizePhoneInput,
 } from "@/lib/phone-utils";
 import { normalizePersonNamePartForStorage } from "@/lib/person-name-input";
 
@@ -40,11 +40,12 @@ const personLastNameSchema = z
   .max(80)
   .transform((value) => normalizePersonNamePartForStorage(value));
 
-const turkishMobilePhoneSchema = z
+const phoneSchema = z
   .string()
-  .transform((value) => normalizeTurkishMobileForStorage(value))
-  .refine((value) => isValidTurkishMobilePhone(value), {
-    message: "Geçerli bir cep telefonu girin (10 haneli, 5 ile başlamalı)",
+  .transform((value) => sanitizePhoneInput(value))
+  .refine((value) => isValidPhone(value), {
+    message:
+      "Geçerli bir telefon girin (5XX ile başlayan 10 hane veya + ve ülke koduyla)",
   });
 
 export const createRequestSchema = z.object({
@@ -298,11 +299,11 @@ export const createReservationSchema = z.object({
   brideFirstName: personFirstNameSchema,
   brideLastName: personLastNameSchema,
   brideTc: tcSchema.optional(),
-  bridePhone: turkishMobilePhoneSchema,
+  bridePhone: phoneSchema,
   groomFirstName: personFirstNameSchema,
   groomLastName: personLastNameSchema,
   groomTc: tcSchema.optional(),
-  groomPhone: turkishMobilePhoneSchema,
+  groomPhone: phoneSchema,
   totalPrice: z.number().int().positive(),
   cancellationFeeMax: z.number().int().min(0),
   discountAmount: z.number().int().min(0),

@@ -83,7 +83,7 @@ export function TrackingWorkflowTimeline({
       ) : null}
 
       <div className={`overflow-x-auto ${embedded ? "pb-1" : "pb-2"}`}>
-        <ol className={`flex min-w-max ${embedded ? "" : "md:min-w-0"}`}>
+        <ol data-pdf-timeline className={`flex min-w-max ${embedded ? "" : "md:min-w-0"}`}>
           {workflow.stages.map((stage, index) => {
             const isCurrent = stage.state === "current";
             const isCompleted = stage.state === "completed";

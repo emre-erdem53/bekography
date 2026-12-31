@@ -1,9 +1,9 @@
 "use client";
 
 import {
-  formatTurkishMobileInput,
-  isValidTurkishMobilePhone,
-  sanitizeTurkishMobileInput,
+  formatPhoneInput,
+  isValidPhone,
+  sanitizePhoneInput,
 } from "@/lib/phone-utils";
 
 type PhoneInputProps = {
@@ -23,33 +23,28 @@ export function PhoneInput({
   id,
   showHint = true,
 }: PhoneInputProps) {
-  const displayValue = formatTurkishMobileInput(value);
-  const isInvalid = value.length > 0 && !isValidTurkishMobilePhone(value);
+  const isInvalid = value.length > 0 && !isValidPhone(value);
 
   return (
     <div>
       <input
         id={id}
         type="tel"
-        inputMode="numeric"
+        // "tel" klavyesinde + tuşu bulunur ("numeric" klavyede yok).
+        inputMode="tel"
         autoComplete="tel"
-        value={displayValue}
-        onChange={(event) =>
-          onChange(sanitizeTurkishMobileInput(event.target.value))
-        }
-        onPaste={(event) => {
-          event.preventDefault();
-          onChange(sanitizeTurkishMobileInput(event.clipboardData.getData("text")));
-        }}
+        value={formatPhoneInput(value)}
+        onChange={(event) => onChange(sanitizePhoneInput(event.target.value))}
         required={required}
         placeholder="5XX XXX XX XX"
-        maxLength={13}
         aria-invalid={isInvalid}
         className={className}
       />
       {showHint && isInvalid ? (
         <p className="mt-1 text-xs text-amber-400">
-          10 haneli cep telefonu girin (5 ile başlamalı)
+          {value.startsWith("5")
+            ? "Cep telefonu 10 haneli olmalı"
+            : "Yurt dışı numarayı + ve ülke koduyla yazın (örn. +49 151 234 567 89)"}
         </p>
       ) : null}
     </div>

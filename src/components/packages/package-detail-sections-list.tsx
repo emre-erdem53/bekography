@@ -26,7 +26,7 @@ export function PackageDetailSectionsList({
       ) : (
         <div className="mt-5 space-y-6 sm:mt-6 sm:space-y-7">
           {visibleSections.map((section) => (
-            <div key={section.id}>
+            <div key={section.id} data-pdf-block>
               <h4 className="text-lg font-bold uppercase tracking-wide text-white sm:text-xl">
                 {section.title}
               </h4>

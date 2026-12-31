@@ -33,15 +33,10 @@ import {
   type ItemWorkflowStageTags,
 } from "@/lib/item-workflow-stage-tags";
 import {
-  calculateCancellationFeeAtRate,
   calculateCancellationFeeMax,
-  CANCELLATION_FEE_RATE_FORCE_MAJEURE,
-  CANCELLATION_POLICY,
-  describeCancellationFeeRate,
   getEarliestShootDateInput,
-  resolveCancellationFeeRate,
 } from "@/lib/cancellation-fee";
-import { isValidTurkishMobilePhone, normalizeTurkishMobileForStorage } from "@/lib/phone-utils";
+import { isValidPhone, sanitizePhoneInput } from "@/lib/phone-utils";
 import { enforcePersonNamePartInput } from "@/lib/person-name-input";
 import {
   formatCoupleName,
@@ -337,19 +332,9 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
     [items],
   );
 
-  const cancellationFeeRate = useMemo(
-    () => resolveCancellationFeeRate(earliestShootDate),
-    [earliestShootDate],
-  );
-
   const cancellationFeeMax = useMemo(
     () => calculateCancellationFeeMax(totalPrice, earliestShootDate),
     [totalPrice, earliestShootDate],
-  );
-
-  const forceMajeureFee = calculateCancellationFeeAtRate(
-    totalPrice,
-    CANCELLATION_FEE_RATE_FORCE_MAJEURE,
   );
 
   const hasTaksitliPayment = useMemo(
@@ -481,11 +466,11 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
           setBrideFirstName(enforcePersonNamePartInput(draft.brideFirstName));
           setBrideLastName(enforcePersonNamePartInput(draft.brideLastName));
           setBrideTc(draft.brideTc ?? "");
-          setBridePhone(normalizeTurkishMobileForStorage(draft.bridePhone));
+          setBridePhone(sanitizePhoneInput(draft.bridePhone));
           setGroomFirstName(enforcePersonNamePartInput(draft.groomFirstName));
           setGroomLastName(enforcePersonNamePartInput(draft.groomLastName));
           setGroomTc(draft.groomTc ?? "");
-          setGroomPhone(normalizeTurkishMobileForStorage(draft.groomPhone));
+          setGroomPhone(sanitizePhoneInput(draft.groomPhone));
           setTotalPrice(draft.totalPrice);
           setTotalPriceManual(true);
           setDiscountAmount(draft.discountAmount);
@@ -512,7 +497,7 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
           ),
         );
         setBrideTc(reservation.brideTc ?? "");
-        setBridePhone(normalizeTurkishMobileForStorage(reservation.bridePhone));
+        setBridePhone(sanitizePhoneInput(reservation.bridePhone));
         setGroomFirstName(
           enforcePersonNamePartInput(
             reservation.groomFirstName || groomParts.firstName,
@@ -524,7 +509,7 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
           ),
         );
         setGroomTc(reservation.groomTc ?? "");
-        setGroomPhone(normalizeTurkishMobileForStorage(reservation.groomPhone));
+        setGroomPhone(sanitizePhoneInput(reservation.groomPhone));
         setTotalPrice(reservation.totalPrice);
         setTotalPriceManual(true);
         setDiscountAmount(reservation.discountAmount);
@@ -627,13 +612,13 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
           setBrideFirstName(enforcePersonNamePartInput(contactFirstName));
           setBrideLastName(enforcePersonNamePartInput(contactLastName));
           if (request.customerPhone && request.customerPhone !== "—") {
-            setBridePhone(normalizeTurkishMobileForStorage(request.customerPhone));
+            setBridePhone(sanitizePhoneInput(request.customerPhone));
           }
         } else if (contactRole === "damat") {
           setGroomFirstName(enforcePersonNamePartInput(contactFirstName));
           setGroomLastName(enforcePersonNamePartInput(contactLastName));
           if (request.customerPhone && request.customerPhone !== "—") {
-            setGroomPhone(normalizeTurkishMobileForStorage(request.customerPhone));
+            setGroomPhone(sanitizePhoneInput(request.customerPhone));
           }
         }
         const defaultDate = toDateInputValue(request.shootDate);
@@ -1118,13 +1103,15 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
       setAllowDateConflicts(true);
     }
 
-    if (!isValidTurkishMobilePhone(groomPhone)) {
-      setError("Damat telefonu 10 haneli olmalı ve 5 ile başlamalıdır.");
-      return;
-    }
-
-    if (!isValidTurkishMobilePhone(bridePhone)) {
-      setError("Gelin telefonu 10 haneli olmalı ve 5 ile başlamalıdır.");
+    const invalidPhoneOwner = !isValidPhone(bridePhone)
+      ? "Gelin"
+      : !isValidPhone(groomPhone)
+        ? "Damat"
+        : null;
+    if (invalidPhoneOwner) {
+      setError(
+        `${invalidPhoneOwner} telefonu geçersiz. Türkiye için 5 ile başlayan 10 hane, yurt dışı için + ve ülke koduyla yazın.`,
+      );
       return;
     }
 
@@ -1441,44 +1428,6 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
       <Section title="1. Müşteri Bilgileri">
         <div className="space-y-4">
           <div className="grid-safe grid grid-cols-2 gap-4 lg:grid-cols-4">
-            <Field label="Damat Ad">
-              <PersonNameInput
-                value={groomFirstName}
-                onChange={setGroomFirstName}
-                required
-                autoComplete="given-name"
-                className={inputClass}
-              />
-            </Field>
-            <Field label="Damat Soyad">
-              <PersonNameInput
-                value={groomLastName}
-                onChange={setGroomLastName}
-                required
-                autoComplete="family-name"
-                className={inputClass}
-              />
-            </Field>
-            <Field label="Damat TC">
-              <input
-                value={groomTc}
-                onChange={(e) => setGroomTc(e.target.value.replace(/\D/g, "").slice(0, 11))}
-                pattern="\d{11}"
-                placeholder="11 haneli"
-                className={inputClass}
-              />
-            </Field>
-            <Field label="Damat Tel">
-              <PhoneInput
-                value={groomPhone}
-                onChange={setGroomPhone}
-                required
-                className={inputClass}
-              />
-            </Field>
-          </div>
-
-          <div className="grid-safe grid grid-cols-2 gap-4 lg:grid-cols-4">
             <Field label="Gelin Ad">
               <PersonNameInput
                 value={brideFirstName}
@@ -1510,6 +1459,44 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
               <PhoneInput
                 value={bridePhone}
                 onChange={setBridePhone}
+                required
+                className={inputClass}
+              />
+            </Field>
+          </div>
+
+          <div className="grid-safe grid grid-cols-2 gap-4 lg:grid-cols-4">
+            <Field label="Damat Ad">
+              <PersonNameInput
+                value={groomFirstName}
+                onChange={setGroomFirstName}
+                required
+                autoComplete="given-name"
+                className={inputClass}
+              />
+            </Field>
+            <Field label="Damat Soyad">
+              <PersonNameInput
+                value={groomLastName}
+                onChange={setGroomLastName}
+                required
+                autoComplete="family-name"
+                className={inputClass}
+              />
+            </Field>
+            <Field label="Damat TC">
+              <input
+                value={groomTc}
+                onChange={(e) => setGroomTc(e.target.value.replace(/\D/g, "").slice(0, 11))}
+                pattern="\d{11}"
+                placeholder="11 haneli"
+                className={inputClass}
+              />
+            </Field>
+            <Field label="Damat Tel">
+              <PhoneInput
+                value={groomPhone}
+                onChange={setGroomPhone}
                 required
                 className={inputClass}
               />
@@ -1832,29 +1819,6 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
               </p>
             </Field>
           ) : null}
-          <Field label="Cayma Bedeli Maksimum (₺)">
-            <input
-              type="text"
-              readOnly
-              value={formatPrice(cancellationFeeMax)}
-              className={`${inputClass} cursor-default bg-white/5 text-zinc-300`}
-              aria-describedby="cancellation-fee-hint"
-            />
-            <p id="cancellation-fee-hint" className="mt-1.5 text-xs text-zinc-500">
-              Otomatik hesaplanır: {describeCancellationFeeRate(cancellationFeeRate)}
-            </p>
-          </Field>
-          <Field label="Mücbir Sebep Cayma Bedeli (₺)">
-            <input
-              type="text"
-              readOnly
-              value={formatPrice(forceMajeureFee)}
-              className={`${inputClass} cursor-default bg-white/5 text-zinc-300`}
-            />
-            <p className="mt-1.5 text-xs text-zinc-500">
-              %25 — Mücbir sebeplerle yapılan iptallerde uygulanır.
-            </p>
-          </Field>
         </div>
 
         <label className="mt-4 flex cursor-pointer items-center gap-2 text-sm text-zinc-300">
@@ -1999,11 +1963,6 @@ export function ReservationForm({ reservationId }: ReservationFormProps) {
               vadeleri güncelleyin veya kayıt sırasında onaylayın.
             </p>
           ) : null}
-        </div>
-
-        <div className="mt-4 flex min-w-0 gap-3 rounded-xl border border-amber-500/20 bg-amber-500/5 p-4 text-sm text-amber-100/90">
-          <AlertTriangle className="h-5 w-5 shrink-0 text-amber-400" />
-          <p className="min-w-0 flex-1 break-words">{CANCELLATION_POLICY}</p>
         </div>
       </Section>
 

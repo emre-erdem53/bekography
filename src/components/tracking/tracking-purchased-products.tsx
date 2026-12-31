@@ -108,6 +108,7 @@ export function TrackingPurchasedProducts({
               return (
                 <li
                   key={product.shootTypeId}
+                  data-pdf-block
                   className="rounded-2xl border p-4 sm:p-5"
                   style={{
                     borderColor: `${product.accentColor}55`,
@@ -151,7 +152,7 @@ export function TrackingPurchasedProducts({
 
 function SectionHeading({ children }: { children: React.ReactNode }) {
   return (
-    <h2 className="text-sm font-semibold uppercase tracking-[0.22em] text-zinc-400">
+    <h2 data-pdf-heading className="text-sm font-semibold uppercase tracking-[0.22em] text-zinc-400">
       {children}
     </h2>
   );

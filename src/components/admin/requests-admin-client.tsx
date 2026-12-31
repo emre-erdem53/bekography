@@ -15,7 +15,7 @@ import {
 } from "@/components/admin/request-status-actions";
 import { REQUEST_STATUS_LABELS, type PaymentType } from "@/lib/constants";
 import { buildAdminListHref } from "@/lib/admin-list-navigation";
-import { formatTurkishPhone } from "@/lib/reservation-utils";
+import { formatPhoneDisplay } from "@/lib/phone-utils";
 import {
   matchesRequestNameQuery,
   requestMatchesStatusFilter,
@@ -306,7 +306,7 @@ export function RequestsAdminClient() {
                     <p className="font-medium text-white">{request.customerName}</p>
                     <p className="text-xs text-zinc-500">
                       {request.customerPhone && request.customerPhone !== "—"
-                        ? formatTurkishPhone(request.customerPhone)
+                        ? formatPhoneDisplay(request.customerPhone)
                         : "—"}
                     </p>
                   </div>
@@ -408,7 +408,7 @@ export function RequestsAdminClient() {
                       <p>{request.customerName}</p>
                       <p className="text-xs text-zinc-500">
                         {request.customerPhone && request.customerPhone !== "—"
-                          ? formatTurkishPhone(request.customerPhone)
+                          ? formatPhoneDisplay(request.customerPhone)
                           : "—"}
                       </p>
                     </td>

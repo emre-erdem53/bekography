@@ -1,132 +1,25 @@
-import html2canvas from "html2canvas";
-import { toPng } from "html-to-image";
+import { getFontEmbedCSS, toCanvas } from "html-to-image";
 import { jsPDF } from "jspdf";
 
-const STYLE_PROPS = [
-  "display",
-  "position",
-  "top",
-  "left",
-  "right",
-  "bottom",
-  "width",
-  "height",
-  "min-width",
-  "max-width",
-  "min-height",
-  "max-height",
-  "margin-top",
-  "margin-right",
-  "margin-bottom",
-  "margin-left",
-  "padding-top",
-  "padding-right",
-  "padding-bottom",
-  "padding-left",
-  "border-top-width",
-  "border-right-width",
-  "border-bottom-width",
-  "border-left-width",
-  "border-top-style",
-  "border-right-style",
-  "border-bottom-style",
-  "border-left-style",
-  "border-top-color",
-  "border-right-color",
-  "border-bottom-color",
-  "border-left-color",
-  "border-radius",
-  "background-color",
-  "background-image",
-  "background-size",
-  "background-position",
-  "background-repeat",
-  "color",
-  "font-size",
-  "font-weight",
-  "font-family",
-  "font-style",
-  "line-height",
-  "letter-spacing",
-  "text-align",
-  "text-transform",
-  "text-decoration",
-  "white-space",
-  "word-break",
-  "flex-direction",
-  "flex-wrap",
-  "flex-grow",
-  "flex-shrink",
-  "flex-basis",
-  "align-items",
-  "justify-content",
-  "justify-items",
-  "gap",
-  "grid-template-columns",
-  "grid-column",
-  "grid-row",
-  "opacity",
-  "overflow",
-  "overflow-x",
-  "overflow-y",
-  "box-shadow",
-  "object-fit",
-  "object-position",
-  "vertical-align",
-  "list-style",
-] as const;
+/** A4, 96 dpi CSS pikseli. */
+const PAGE_WIDTH = 794;
+const PAGE_HEIGHT = 1123;
+const MARGIN_X = 32;
+const MARGIN_Y = 32;
+const CONTENT_WIDTH = PAGE_WIDTH - MARGIN_X * 2;
+const CONTENT_HEIGHT = PAGE_HEIGHT - MARGIN_Y * 2;
+const PIXEL_RATIO = 2;
 
-function inlineComputedStyles(source: Element, clone: Element) {
-  if (!(source instanceof HTMLElement) || !(clone instanceof HTMLElement)) {
-    return;
-  }
-
-  const computed = window.getComputedStyle(source);
-  for (const prop of STYLE_PROPS) {
-    const value = computed.getPropertyValue(prop);
-    if (!value || value === "initial" || value === "auto") continue;
-    try {
-      clone.style.setProperty(prop, value);
-    } catch {
-      // ignore unsupported values
-    }
-  }
-
-  clone.style.setProperty("color", computed.color);
-  clone.style.setProperty("background-color", computed.backgroundColor);
-
-  const sourceChildren = Array.from(source.children);
-  const cloneChildren = Array.from(clone.children);
-  for (let i = 0; i < sourceChildren.length; i++) {
-    const cloneChild = cloneChildren[i];
-    if (cloneChild) {
-      inlineComputedStyles(sourceChildren[i], cloneChild);
-    }
-  }
-}
-
-function stripStylesheets(clonedDocument: Document) {
-  clonedDocument
-    .querySelectorAll('style, link[rel="stylesheet"]')
-    .forEach((node) => node.remove());
-}
-
-function resetCloneLayout(clonedElement: HTMLElement, width: number) {
-  // mx-auto / centered parents leave a computed margin-left that html2canvas
-  // treats as an extra offset, shifting the whole page to the right.
-  clonedElement.style.setProperty("margin", "0", "important");
-  clonedElement.style.setProperty("margin-left", "0", "important");
-  clonedElement.style.setProperty("margin-right", "0", "important");
-  clonedElement.style.setProperty("transform", "none", "important");
-  clonedElement.style.setProperty("position", "static", "important");
-  clonedElement.style.setProperty("left", "auto", "important");
-  clonedElement.style.setProperty("right", "auto", "important");
-  clonedElement.style.setProperty("top", "auto", "important");
-  clonedElement.style.setProperty("inset", "auto", "important");
-  clonedElement.style.setProperty("max-width", "none", "important");
-  clonedElement.style.setProperty("width", `${width}px`, "important");
-  clonedElement.style.background = "#000000";
-}
+/** Yalnızca PDF düzeninde geçerli stiller. */
+const PDF_CSS = `
+  html, body { margin: 0; padding: 0; background: #000; min-height: 0; height: auto; overflow: hidden; }
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  [data-pdf-couple] { padding-top: 0 !important; }
+  [data-pdf-hero] { aspect-ratio: auto !important; height: 300px !important; }
+  [data-pdf-timeline] { min-width: 0 !important; }
+  [data-pdf-timeline] > li { min-width: 0 !important; flex: 1 1 0 !important; }
+  [data-pdf-timeline] span[title] { white-space: normal !important; text-align: center; border-radius: 10px; }
+`;
 
 function blobToDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -134,19 +27,6 @@ function blobToDataUrl(blob: Blob): Promise<string> {
     reader.onload = () => resolve(String(reader.result));
     reader.onerror = () => reject(new Error("Failed to read image blob"));
     reader.readAsDataURL(blob);
-  });
-}
-
-function waitForImage(img: HTMLImageElement): Promise<void> {
-  if (img.complete && img.naturalWidth > 0) return Promise.resolve();
-  return new Promise((resolve) => {
-    const done = () => {
-      img.removeEventListener("load", done);
-      img.removeEventListener("error", done);
-      resolve();
-    };
-    img.addEventListener("load", done);
-    img.addEventListener("error", done);
   });
 }
 
@@ -265,297 +145,242 @@ async function videoFrameToDataUrl(
   }
 }
 
-async function prepareMediaForCapture(element: HTMLElement) {
-  const images = Array.from(element.querySelectorAll("img"));
-  for (const img of images) {
-    img.setAttribute("loading", "eager");
-    img.setAttribute("decoding", "sync");
-    img.removeAttribute("loading");
+/** Görseli kutusuna "cover" olarak kırpar; PDF'i küçültür ve oranı korur. */
+async function cropToCover(
+  blob: Blob,
+  width: number,
+  height: number,
+): Promise<string> {
+  const url = URL.createObjectURL(blob);
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(width * PIXEL_RATIO);
+    canvas.height = Math.round(height * PIXEL_RATIO);
+    const context = canvas.getContext("2d");
+    if (!context) return blobToDataUrl(blob);
+    const scale = Math.max(
+      canvas.width / image.naturalWidth,
+      canvas.height / image.naturalHeight,
+    );
+    const drawWidth = image.naturalWidth * scale;
+    const drawHeight = image.naturalHeight * scale;
+    context.drawImage(
+      image,
+      (canvas.width - drawWidth) / 2,
+      (canvas.height - drawHeight) / 2,
+      drawWidth,
+      drawHeight,
+    );
+    return canvas.toDataURL("image/jpeg", 0.9);
+  } finally {
+    URL.revokeObjectURL(url);
   }
-
-  // Lazy-loaded / below-fold media: scroll through the capture tree.
-  const totalHeight = element.scrollHeight;
-  const step = Math.max(window.innerHeight * 0.8, 400);
-  for (let y = 0; y < totalHeight; y += step) {
-    window.scrollTo(0, y);
-    await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
-  }
-  window.scrollTo(0, 0);
-  await new Promise((resolve) => setTimeout(resolve, 50));
-
-  await Promise.all(images.map((img) => waitForImage(img)));
 }
 
-/**
- * html2canvas often drops cross-origin / Next.js-optimized images even when
- * they render on screen. Embed them as data URLs before capture.
- */
-async function embedImagesAsDataUrls(
-  element: HTMLElement,
-): Promise<() => void> {
-  await prepareMediaForCapture(element);
+async function loadImage(img: HTMLImageElement, src: string) {
+  img.removeAttribute("srcset");
+  img.removeAttribute("sizes");
+  img.removeAttribute("loading");
+  img.removeAttribute("crossorigin");
+  img.src = src;
+  await img.decode().catch(() => undefined);
+}
 
-  const images = Array.from(element.querySelectorAll("img"));
-  const restores: Array<() => void> = [];
+/** Kopyadaki görselleri, canlı sayfadaki karşılıklarından veri olarak gömer. */
+async function embedMedia(live: HTMLElement, copy: HTMLElement) {
+  const view = copy.ownerDocument.defaultView!;
+  const liveImages = Array.from(live.querySelectorAll("img"));
+  const copyImages = Array.from(copy.querySelectorAll("img"));
+  const liveVideos = Array.from(live.querySelectorAll("video"));
+  const copyVideos = Array.from(copy.querySelectorAll("video"));
 
-  await Promise.all(
-    images.map(async (img) => {
-      // Already a real (non-placeholder) data URL.
-      if (
-        img.src.startsWith("data:") &&
-        img.naturalWidth > 32 &&
-        img.complete
-      ) {
-        return;
-      }
-
-      const fetchUrl = resolveImageFetchUrl(img);
-      if (!fetchUrl) return;
-
+  await Promise.all([
+    ...copyImages.map(async (img, index) => {
+      const url = resolveImageFetchUrl(liveImages[index]);
+      if (!url) return;
       try {
-        const blob = await fetchImageBlob(fetchUrl);
-        const dataUrl = await blobToDataUrl(blob);
-        const previousSrc = img.getAttribute("src");
-        const previousSrcset = img.getAttribute("srcset");
-        const previousCrossOrigin = img.getAttribute("crossorigin");
-
-        img.removeAttribute("srcset");
-        img.removeAttribute("sizes");
-        img.removeAttribute("crossorigin");
-        img.setAttribute("src", dataUrl);
-        await waitForImage(img);
-
-        restores.push(() => {
-          if (previousSrc != null) img.setAttribute("src", previousSrc);
-          else img.removeAttribute("src");
-          if (previousSrcset != null) img.setAttribute("srcset", previousSrcset);
-          else img.removeAttribute("srcset");
-          if (previousCrossOrigin != null) {
-            img.setAttribute("crossorigin", previousCrossOrigin);
-          }
-        });
+        const blob = await fetchImageBlob(url);
+        const box = img.getBoundingClientRect();
+        const isCover = view.getComputedStyle(img).objectFit === "cover";
+        const src =
+          isCover && box.width > 0 && box.height > 0
+            ? await cropToCover(blob, box.width, box.height)
+            : await blobToDataUrl(blob);
+        await loadImage(img, src);
       } catch {
-        // Keep original src; capture may still succeed via useCORS.
+        // Tek bir görsel alınamazsa PDF yine oluşturulur.
+        img.style.visibility = "hidden";
       }
     }),
-  );
-
-  // Replace videos with a still frame <img> so posters survive html2canvas.
-  const videos = Array.from(element.querySelectorAll("video"));
-  for (const video of videos) {
-    try {
-      const dataUrl = await videoFrameToDataUrl(video);
-      if (!dataUrl || !video.parentElement) continue;
-
-      const replacement = document.createElement("img");
-      replacement.src = dataUrl;
-      replacement.alt = "";
-      replacement.setAttribute("data-pdf-image", "true");
-      replacement.className = video.className;
-      replacement.style.cssText = video.style.cssText;
-      if (!replacement.style.objectFit) {
-        replacement.style.objectFit = "cover";
-      }
-      if (!replacement.style.width) {
-        replacement.style.width = "100%";
-        replacement.style.height = "100%";
-      }
-
-      const parent = video.parentElement;
-      parent.replaceChild(replacement, video);
-      restores.push(() => {
-        parent.replaceChild(video, replacement);
-      });
-    } catch {
-      // ignore video frame failures
-    }
-  }
-
-  return () => {
-    for (const restore of restores.reverse()) restore();
-  };
-}
-
-
-async function renderCanvas(element: HTMLElement, scale: number) {
-  const width = Math.ceil(element.offsetWidth || element.scrollWidth);
-  const height = Math.ceil(element.scrollHeight);
-
-  return html2canvas(element, {
-    backgroundColor: "#000000",
-    scale,
-    useCORS: true,
-    allowTaint: false,
-    logging: false,
-    imageTimeout: 15000,
-    scrollX: -window.scrollX,
-    scrollY: -window.scrollY,
-    width,
-    height,
-    windowWidth: width,
-    windowHeight: height,
-    onclone: (clonedDocument, clonedElement) => {
-      stripStylesheets(clonedDocument);
-      inlineComputedStyles(element, clonedElement);
-      resetCloneLayout(clonedElement, width);
-
-      // Ensure every cloned <img> keeps an embeddable data URL / absolute src.
-      const liveImages = element.querySelectorAll("img");
-      const clonedImages = clonedElement.querySelectorAll("img");
-      clonedImages.forEach((cloneImg, index) => {
-        const liveImg = liveImages[index];
-        if (!(cloneImg instanceof HTMLImageElement)) return;
-        if (liveImg instanceof HTMLImageElement && liveImg.src.startsWith("data:")) {
-          cloneImg.removeAttribute("srcset");
-          cloneImg.src = liveImg.src;
-        }
-        cloneImg.style.opacity = "1";
-        cloneImg.style.visibility = "visible";
-        if (
-          cloneImg.style.position === "absolute" &&
-          (!cloneImg.style.width || cloneImg.style.width === "auto")
-        ) {
-          cloneImg.style.width = "100%";
-          cloneImg.style.height = "100%";
-        }
-      });
-
-      const { body, documentElement } = clonedDocument;
-      if (body) {
-        body.style.margin = "0";
-        body.style.padding = "0";
-        body.style.background = "#000000";
-      }
-      if (documentElement) {
-        documentElement.style.margin = "0";
-        documentElement.style.padding = "0";
-        documentElement.style.background = "#000000";
-      }
-    },
-  });
-}
-
-function loadDataUrlToCanvas(dataUrl: string): Promise<HTMLCanvasElement> {
-  return new Promise((resolve, reject) => {
-    const image = new Image();
-    image.onload = () => {
-      const canvas = document.createElement("canvas");
-      canvas.width = image.width;
-      canvas.height = image.height;
-      const context = canvas.getContext("2d");
-      if (!context) {
-        reject(new Error("Canvas context unavailable"));
+    ...copyVideos.map(async (video, index) => {
+      const box = video.getBoundingClientRect();
+      const frame = await videoFrameToDataUrl(liveVideos[index]).catch(
+        () => null,
+      );
+      if (!frame) {
+        video.remove();
         return;
       }
-      context.fillStyle = "#000000";
-      context.fillRect(0, 0, canvas.width, canvas.height);
-      context.drawImage(image, 0, 0);
-      resolve(canvas);
-    };
-    image.onerror = () => reject(new Error("Image load failed"));
-    image.src = dataUrl;
-  });
-}
-
-async function renderCanvasWithHtmlToImage(
-  element: HTMLElement,
-  pixelRatio: number,
-) {
-  const dataUrl = await toPng(element, {
-    backgroundColor: "#000000",
-    pixelRatio,
-    cacheBust: true,
-    style: {
-      margin: "0",
-      marginLeft: "0",
-      marginRight: "0",
-      transform: "none",
-      maxWidth: "none",
-    },
-  });
-
-  return loadDataUrlToCanvas(dataUrl);
+      const img = copy.ownerDocument.createElement("img");
+      img.className = video.className;
+      const blob = await (await fetch(frame)).blob();
+      video.replaceWith(img);
+      await loadImage(img, await cropToCover(blob, box.width, box.height));
+    }),
+  ]);
 }
 
 /**
- * Crops uniform black letterboxing that html2canvas sometimes leaves on one
- * side when capturing centered layouts.
+ * İçeriği, cihazın ekranından bağımsız olarak A4 genişliğinde dizmek için
+ * gizli bir çerçeve açar. Ekran genişliğine bağlı stiller (sm:, md:) da
+ * telefonda bile A4'e göre çalışır.
  */
-function trimBlackEdges(canvas: HTMLCanvasElement): HTMLCanvasElement {
-  const context = canvas.getContext("2d");
-  if (!context) return canvas;
+async function createPdfFrame(live: HTMLElement) {
+  const frame = document.createElement("iframe");
+  frame.setAttribute("aria-hidden", "true");
+  frame.tabIndex = -1;
+  frame.style.cssText = `position:fixed;left:-10000px;top:0;width:${PAGE_WIDTH}px;height:${PAGE_HEIGHT}px;border:0;`;
+  document.body.appendChild(frame);
 
-  const { width, height } = canvas;
-  const { data } = context.getImageData(0, 0, width, height);
-  const isBlack = (index: number) =>
-    data[index] <= 8 && data[index + 1] <= 8 && data[index + 2] <= 8;
-
-  let top = 0;
-  let bottom = height - 1;
-  let left = 0;
-  let right = width - 1;
-
-  outerTop: for (; top < height; top++) {
-    for (let x = 0; x < width; x++) {
-      if (!isBlack((top * width + x) * 4)) break outerTop;
-    }
-  }
-  outerBottom: for (; bottom > top; bottom--) {
-    for (let x = 0; x < width; x++) {
-      if (!isBlack((bottom * width + x) * 4)) break outerBottom;
-    }
-  }
-  outerLeft: for (; left < width; left++) {
-    for (let y = top; y <= bottom; y++) {
-      if (!isBlack((y * width + left) * 4)) break outerLeft;
-    }
-  }
-  outerRight: for (; right > left; right--) {
-    for (let y = top; y <= bottom; y++) {
-      if (!isBlack((y * width + right) * 4)) break outerRight;
-    }
+  const doc = frame.contentDocument;
+  if (!doc) {
+    frame.remove();
+    throw new Error("PDF frame unavailable");
   }
 
-  const cropWidth = right - left + 1;
-  const cropHeight = bottom - top + 1;
-  if (
-    cropWidth <= 0 ||
-    cropHeight <= 0 ||
-    (left === 0 && top === 0 && right === width - 1 && bottom === height - 1)
-  ) {
-    return canvas;
-  }
+  doc.open();
+  doc.write("<!doctype html><html><head></head><body></body></html>");
+  doc.close();
+  doc.documentElement.lang = document.documentElement.lang;
+  doc.documentElement.className = document.documentElement.className;
 
-  // Ignore tiny trims (anti-aliasing) and near-empty results.
-  if (left < 4 && right > width - 5 && top < 4 && bottom > height - 5) {
-    return canvas;
-  }
-  if (cropWidth < width * 0.5 || cropHeight < height * 0.5) {
-    return canvas;
-  }
+  const pendingStyles: Promise<void>[] = [];
+  document
+    .querySelectorAll<HTMLElement>('link[rel="stylesheet"], style')
+    .forEach((node) => {
+      const clone = doc.importNode(node, true) as HTMLElement;
+      if (node.tagName === "LINK") {
+        pendingStyles.push(
+          new Promise((resolve) => {
+            clone.addEventListener("load", () => resolve());
+            clone.addEventListener("error", () => resolve());
+          }),
+        );
+      }
+      doc.head.appendChild(clone);
+    });
+  const pdfStyle = doc.createElement("style");
+  pdfStyle.textContent = PDF_CSS;
+  doc.head.appendChild(pdfStyle);
 
-  const trimmed = document.createElement("canvas");
-  trimmed.width = cropWidth;
-  trimmed.height = cropHeight;
-  const trimmedContext = trimmed.getContext("2d");
-  if (!trimmedContext) return canvas;
-  trimmedContext.fillStyle = "#000000";
-  trimmedContext.fillRect(0, 0, cropWidth, cropHeight);
-  trimmedContext.drawImage(
-    canvas,
-    left,
-    top,
-    cropWidth,
-    cropHeight,
-    0,
-    0,
-    cropWidth,
-    cropHeight,
-  );
-  return trimmed;
+  const bodyStyle = window.getComputedStyle(document.body);
+  const page = doc.createElement("div");
+  // Safari'de "SİPARİŞ" gibi büyük harflerin noktası için dil öğede olmalı.
+  page.lang = document.documentElement.lang || "tr";
+  page.style.cssText = `position:relative;width:${PAGE_WIDTH}px;height:${PAGE_HEIGHT}px;overflow:hidden;background:#000;color:#fff;font-family:${bodyStyle.fontFamily.replace(/"/g, "'")};`;
+  const clip = doc.createElement("div");
+  clip.style.cssText = `position:absolute;left:${MARGIN_X}px;top:${MARGIN_Y}px;width:${CONTENT_WIDTH}px;overflow:hidden;`;
+  const content = doc.importNode(live, true) as HTMLElement;
+  content.style.cssText = `width:${CONTENT_WIDTH}px;max-width:none;margin:0;padding:0;`;
+  // Üst boşluğun dışarı taşıp ölçümü kaydırmasını engeller.
+  const flow = doc.createElement("div");
+  flow.style.cssText = "display:flow-root;";
+  flow.appendChild(content);
+  clip.appendChild(flow);
+  page.appendChild(clip);
+  doc.body.appendChild(page);
+
+  await Promise.all(pendingStyles);
+  await doc.fonts.ready;
+  return { frame, page, clip, flow, content };
 }
 
-const PDF_PAGE_WIDTH_MM = 210;
+type Span = { top: number; bottom: number };
+
+/** Sayfa sonları: kartlar, başlıklar ve metin satırları ortadan bölünmez. */
+export function computePageBreaks(
+  total: number,
+  pageHeight: number,
+  blocks: Span[],
+  lines: Span[],
+): Span[] {
+  const pages: Span[] = [];
+  const unbreakable = blocks.filter(
+    (block) => block.bottom - block.top <= pageHeight,
+  );
+  const cuts = (y: number, spans: Span[]) =>
+    spans.some((span) => span.top < y - 0.5 && span.bottom > y + 0.5);
+
+  let start = 0;
+  while (total - start > 1) {
+    const limit = start + pageHeight;
+    if (limit >= total) {
+      pages.push({ top: start, bottom: total });
+      break;
+    }
+
+    const candidates = [...blocks, ...lines]
+      .flatMap((span) => [span.top, span.bottom])
+      .filter((y) => y > start + 1 && y <= limit)
+      .sort((a, b) => b - a);
+    const end =
+      candidates.find((y) => !cuts(y, unbreakable) && !cuts(y, lines)) ??
+      candidates.find((y) => !cuts(y, lines)) ??
+      limit;
+
+    pages.push({ top: start, bottom: end });
+    // Yeni sayfa boşlukla değil, sıradaki içerikle başlasın.
+    const nextTop = Math.min(
+      ...[...blocks, ...lines]
+        .map((span) => span.top)
+        .filter((top) => top >= end - 0.5),
+      total,
+    );
+    start = Math.max(end, nextTop);
+  }
+  return pages;
+}
+
+function measure(flow: HTMLElement) {
+  const origin = flow.getBoundingClientRect().top;
+  const toSpan = (element: Element): Span => {
+    const rect = element.getBoundingClientRect();
+    return { top: rect.top - origin, bottom: rect.bottom - origin };
+  };
+
+  const blockElements = Array.from(flow.querySelectorAll("[data-pdf-block]"));
+  // Harflerin noktası/kuyruğu kutudan taşabildiği için küçük bir pay bırakılır.
+  const blocks = blockElements.map((element) => {
+    const span = toSpan(element);
+    return { top: Math.max(0, span.top - 4), bottom: span.bottom };
+  });
+
+  // Başlık, altındaki ilk kartla (sığmazsa en az bir parçasıyla) aynı sayfada kalır.
+  for (const heading of flow.querySelectorAll("[data-pdf-heading]")) {
+    const span = toSpan(heading);
+    const next = blocks
+      .filter((block) => block.top >= span.bottom - 0.5)
+      .sort((a, b) => a.top - b.top)[0];
+    const joined = next && next.bottom - span.top <= CONTENT_HEIGHT;
+    blocks.push({
+      top: span.top,
+      bottom: joined ? next.bottom : span.bottom + 200,
+    });
+  }
+
+  // Alt öğesi olmayan her öğe (metin satırı, görsel, etiket) bütün kalır.
+  const lines = Array.from(flow.querySelectorAll("*"))
+    .filter((element) => element.childElementCount === 0)
+    .map(toSpan)
+    .filter((span) => span.bottom - span.top > 1);
+
+  return { total: flow.getBoundingClientRect().height, blocks, lines };
+}
+
+const PDF_PAGE_FORMAT = "a4";
 
 function ensurePdfFilename(filename: string): string {
   const trimmed = filename.trim() || "rezervasyon.pdf";
@@ -612,106 +437,71 @@ async function downloadPdfFile(pdf: jsPDF, filename: string): Promise<void> {
   window.setTimeout(() => URL.revokeObjectURL(url), 2500);
 }
 
-/**
- * One continuous page matching content height — avoids A4 slicing that cuts
- * through timeline / cards mid-element on mobile PDF viewers.
- */
-function buildPdfFromCanvas(canvas: HTMLCanvasElement): jsPDF {
-  const imgWidth = PDF_PAGE_WIDTH_MM;
-  const imgHeight = Math.max(
-    (canvas.height * imgWidth) / Math.max(canvas.width, 1),
-    1,
+function isSafari(): boolean {
+  return /^((?!chrome|chromium|android|crios|fxios|edg).)*safari/i.test(
+    navigator.userAgent,
   );
-
-  const pdf = new jsPDF({
-    orientation: imgHeight >= imgWidth ? "portrait" : "landscape",
-    unit: "mm",
-    format: [imgWidth, imgHeight],
-    compress: true,
-  });
-
-  pdf.setFillColor(0, 0, 0);
-  pdf.rect(0, 0, imgWidth, imgHeight, "F");
-  pdf.addImage(
-    canvas.toDataURL("image/jpeg", 0.92),
-    "JPEG",
-    0,
-    0,
-    imgWidth,
-    imgHeight,
-  );
-
-  return pdf;
 }
 
+/** Siparişi gerçek A4 sayfalarına bölünmüş PDF olarak indirir. */
 export async function exportElementToPdf(
   element: HTMLElement,
   filename: string,
 ): Promise<void> {
-  await document.fonts.ready;
-
-  const previousScrollX = window.scrollX;
-  const previousScrollY = window.scrollY;
-  window.scrollTo(0, 0);
-
-  const previousMarginLeft = element.style.marginLeft;
-  const previousMarginRight = element.style.marginRight;
-  const previousMaxWidth = element.style.maxWidth;
-  const previousWidth = element.style.width;
-  const previousTransform = element.style.transform;
-
-  // Temporarily pin the live element so capture isn't biased by mx-auto.
-  const captureWidth = Math.ceil(element.offsetWidth || element.scrollWidth);
-  element.style.marginLeft = "0";
-  element.style.marginRight = "0";
-  element.style.maxWidth = "none";
-  element.style.width = `${captureWidth}px`;
-  element.style.transform = "none";
-
-  let restoreImages: (() => void) | undefined;
+  const { frame, page, clip, flow, content } = await createPdfFrame(element);
 
   try {
-    restoreImages = await embedImagesAsDataUrls(element);
-    // Layout settle after src swaps / video → img replacements.
-    await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await embedMedia(element, content);
 
-    let canvas: HTMLCanvasElement | undefined;
-    let lastError: unknown;
+    const { total, blocks, lines } = measure(flow);
+    const pages = computePageBreaks(total, CONTENT_HEIGHT, blocks, lines);
+    if (pages.length === 0) throw new Error("PDF content is empty");
 
-    for (const scale of [2, 1.5] as const) {
-      try {
-        canvas = await renderCanvas(element, scale);
-        lastError = undefined;
-        break;
-      } catch (error) {
-        lastError = error;
+    const pdf = new jsPDF({
+      orientation: "portrait",
+      unit: "mm",
+      format: PDF_PAGE_FORMAT,
+      compress: true,
+    });
+    const pdfWidth = pdf.internal.pageSize.getWidth();
+    const pdfHeight = pdf.internal.pageSize.getHeight();
+
+    const options = {
+      width: PAGE_WIDTH,
+      height: PAGE_HEIGHT,
+      pixelRatio: PIXEL_RATIO,
+      backgroundColor: "#000000",
+      // Canlı sayfadan okunur: kütüphane, çerçeve içindeki öğelerin yazı
+      // tiplerini tanımıyor ve özel başlık yazı tipi kayboluyordu.
+      fontEmbedCSS: await getFontEmbedCSS(element),
+    };
+
+    for (const [index, span] of pages.entries()) {
+      clip.style.height = `${span.bottom - span.top}px`;
+      flow.style.marginTop = `${-span.top}px`;
+
+      // Safari gömülü görsel ve yazı tiplerini ilk çizimde atlayabiliyor.
+      if (isSafari()) await toCanvas(page, options);
+      const canvas = await toCanvas(page, options);
+      if (canvas.width === 0 || canvas.height === 0) {
+        throw new Error("Canvas is empty");
       }
+
+      if (index > 0) pdf.addPage(PDF_PAGE_FORMAT, "portrait");
+      pdf.addImage(
+        canvas.toDataURL("image/jpeg", 0.92),
+        "JPEG",
+        0,
+        0,
+        pdfWidth,
+        pdfHeight,
+      );
+      canvas.width = 0;
+      canvas.height = 0;
     }
 
-    if (!canvas) {
-      try {
-        canvas = await renderCanvasWithHtmlToImage(element, 2);
-      } catch (fallbackError) {
-        throw lastError ?? fallbackError;
-      }
-    }
-
-    canvas = trimBlackEdges(canvas);
-
-    if (canvas.width === 0 || canvas.height === 0) {
-      throw new Error("Canvas is empty");
-    }
-
-    const pdf = buildPdfFromCanvas(canvas);
     await downloadPdfFile(pdf, filename);
   } finally {
-    restoreImages?.();
-    element.style.marginLeft = previousMarginLeft;
-    element.style.marginRight = previousMarginRight;
-    element.style.maxWidth = previousMaxWidth;
-    element.style.width = previousWidth;
-    element.style.transform = previousTransform;
-    window.scrollTo(previousScrollX, previousScrollY);
+    frame.remove();
   }
 }

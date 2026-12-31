@@ -90,7 +90,7 @@ export function PackageOptionDetailBody({
         <PackageGalleryCarousel media={galleryMedia} variant="detail" />
       ) : null}
 
-      <div className="mt-3 flex items-start gap-6 sm:gap-8">
+      <div data-pdf-block className="mt-3 flex items-start gap-6 sm:gap-8">
         <PaymentTypePrice type="pesin" price={cashPrice} />
         <PaymentTypePrice type="taksitli" price={installmentPrice} />
       </div>

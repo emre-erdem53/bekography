@@ -22,8 +22,8 @@ import { resolveFullDayStoryCoverageLabel } from "@/lib/full-day-story-coverage"
 import {
   firstNameFromFullName,
   formatPersonDisplayName,
-  formatTurkishPhone,
 } from "@/lib/reservation-utils";
+import { formatPhoneDisplay } from "@/lib/phone-utils";
 import { TrackingWorkflowTimeline } from "@/components/tracking/tracking-workflow-timeline";
 import { TrackingPurchasedProducts } from "@/components/tracking/tracking-purchased-products";
 import { ReservationProductPdfDetail } from "@/components/tracking/reservation-product-pdf-detail";
@@ -89,7 +89,7 @@ export const ReservationOrderDocument = forwardRef<
         {data.notes ? (
           <section className="mt-10">
             <SectionHeading icon={NotebookPen}>Notlar</SectionHeading>
-            <p className="mt-2 whitespace-pre-line rounded-2xl border border-white/15 bg-[#0a0a0a] px-5 py-4 text-sm leading-relaxed text-zinc-200">
+            <p data-pdf-block className="mt-2 whitespace-pre-line rounded-2xl border border-white/15 bg-[#0a0a0a] px-5 py-4 text-sm leading-relaxed text-zinc-200">
               {data.notes}
             </p>
           </section>
@@ -97,117 +97,7 @@ export const ReservationOrderDocument = forwardRef<
 
         <section className="mt-10">
           <SectionHeading>Ödeme Planı</SectionHeading>
-          <div className="mt-5 rounded-2xl border border-white/15 bg-[#0a0a0a]">
-            <div
-              className={`grid border-b border-white/10 ${
-                data.discountEnabled ? "grid-cols-1 sm:grid-cols-3" : "grid-cols-2"
-              }`}
-            >
-              <PaymentSummaryCell
-                label="Toplam Fiyat"
-                value={formatPrice(data.totalPrice)}
-                sublabel={data.paymentTypeLabel || undefined}
-              />
-              {data.discountEnabled ? (
-                <PaymentSummaryCell
-                  label="İndirim"
-                  value={`−${formatPrice(data.discountAmount)}`}
-                  sublabel={`Ödenecek: ${formatPrice(data.totalPrice - data.discountAmount)}`}
-                />
-              ) : null}
-              <PaymentSummaryCell
-                label="Kalan Bakiye"
-                value={formatPrice(
-                  Math.max(
-                    0,
-                    data.totalPrice -
-                      (data.discountEnabled ? data.discountAmount : 0) -
-                      data.installments.reduce(
-                        (sum, row) => (row.paidAt ? sum + row.amount : sum),
-                        0,
-                      ),
-                  ),
-                )}
-              />
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3">
-              <PaymentSummaryCell
-                label="Cayma Bedeli %75"
-                value={formatPrice(
-                  calculateCancellationFeeAtRate(
-                    data.totalPrice,
-                    CANCELLATION_FEE_RATE_WITHIN_30,
-                  ),
-                )}
-                sublabel="Rezervasyona 30 günden daha az kalan sürelerde uygulanır."
-                sublabelMuted
-              />
-              <PaymentSummaryCell
-                label="Cayma Bedeli %50"
-                value={formatPrice(
-                  calculateCancellationFeeAtRate(
-                    data.totalPrice,
-                    CANCELLATION_FEE_RATE_BEYOND_30,
-                  ),
-                )}
-                sublabel="Rezervasyona 30 gün ve daha fazla kalan sürelerde uygulanır."
-                sublabelMuted
-              />
-              <PaymentSummaryCell
-                label="Cayma Bedeli %25"
-                value={formatPrice(
-                  calculateCancellationFeeAtRate(
-                    data.totalPrice,
-                    CANCELLATION_FEE_RATE_FORCE_MAJEURE,
-                  ),
-                )}
-                sublabel={FORCE_MAJEURE_CANCELLATION_NOTE}
-                sublabelMuted
-              />
-            </div>
-            {data.installments.length > 0 ? (
-              <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                {data.installments.map((row, index) => {
-                  const isPaid = Boolean(row.paidAt);
-
-                  return (
-                    <div
-                      key={index}
-                      className="border-b border-r border-white/10 px-4 py-4 last:border-b-0 sm:px-5"
-                    >
-                      <p className="text-xs text-zinc-500">
-                        {isPaid ? "Ödendi" : "Ödenecek"}
-                      </p>
-                      {!isPaid ? (
-                        <p className="mt-1 text-[11px] text-zinc-400">
-                          {format(new Date(row.dueDate), "d MMMM yyyy", {
-                            locale: tr,
-                          })}
-                        </p>
-                      ) : (
-                        <p className="mt-1 text-[11px] text-zinc-500">
-                          {format(new Date(row.paidAt!), "d MMMM yyyy", {
-                            locale: tr,
-                          })}
-                        </p>
-                      )}
-                      <p
-                        className={`mt-2 text-lg font-semibold sm:text-xl ${
-                          isPaid ? "text-emerald-400" : "text-red-400"
-                        }`}
-                      >
-                        {formatPrice(row.amount)}
-                      </p>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <p className="px-5 py-4 text-sm text-zinc-500">
-                Ödeme vadesi tanımlanmamış.
-              </p>
-            )}
-          </div>
+          <PaymentPlan data={data} />
         </section>
 
         <TrackingPurchasedProducts
@@ -368,7 +258,7 @@ function CoupleOrderHeader({ data }: { data: TrackingData }) {
   const coupleTitle = `${firstNameFromFullName(data.brideName)} & ${firstNameFromFullName(data.groomName)}`;
 
   return (
-    <header className="pb-2 pt-6 text-center sm:pt-10">
+    <header data-pdf-couple data-pdf-block className="pb-2 pt-6 text-center sm:pt-10">
       <h1 className="font-couple text-3xl italic leading-none text-white sm:text-4xl md:text-5xl">
         {coupleTitle}
       </h1>
@@ -377,13 +267,13 @@ function CoupleOrderHeader({ data }: { data: TrackingData }) {
         <ContactPersonBar
           iconSrc="/bride.svg"
           name={formatPersonDisplayName(data.brideName)}
-          phone={formatTurkishPhone(data.bridePhone)}
+          phone={formatPhoneDisplay(data.bridePhone)}
           tc={data.brideTc}
         />
         <ContactPersonBar
           iconSrc="/groom.svg"
           name={formatPersonDisplayName(data.groomName)}
-          phone={formatTurkishPhone(data.groomPhone)}
+          phone={formatPhoneDisplay(data.groomPhone)}
           tc={data.groomTc}
         />
       </div>
@@ -403,9 +293,9 @@ function ContactPersonBar({
   tc: string;
 }) {
   return (
-    <div className="overflow-x-auto rounded-xl border border-white/15 bg-[#0a0a0a] px-3 py-2.5">
-      <div className="flex min-w-max items-center justify-center gap-4 text-xs text-zinc-400 sm:gap-6">
-        <span className="inline-flex shrink-0 items-center gap-2">
+    <div className="rounded-xl border border-white/15 bg-[#0a0a0a] px-3 py-2.5">
+      <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-xs text-zinc-400 sm:gap-x-6">
+        <span className="inline-flex items-center gap-2">
           <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/5 p-1">
             <img
               src={iconSrc}
@@ -413,7 +303,7 @@ function ContactPersonBar({
               className="h-full w-full object-contain brightness-0 invert"
             />
           </span>
-          <span className="max-w-[8rem] truncate font-medium text-zinc-300 sm:max-w-none">
+          <span className="font-medium text-zinc-300">
             {name}
           </span>
         </span>
@@ -441,7 +331,7 @@ function SectionHeading({
 }) {
   if (Icon) {
     return (
-      <div className="flex items-center gap-2">
+      <div data-pdf-heading className="flex items-center gap-2">
         <Icon className="h-4 w-4 text-zinc-500" aria-hidden />
         <h2 className="text-sm font-medium text-zinc-400">{children}</h2>
       </div>
@@ -449,7 +339,7 @@ function SectionHeading({
   }
 
   return (
-    <h2 className="text-sm font-semibold uppercase tracking-[0.22em] text-zinc-400">
+    <h2 data-pdf-heading className="text-sm font-semibold uppercase tracking-[0.22em] text-zinc-400">
       {children}
     </h2>
   );
@@ -468,84 +358,67 @@ function ShootServiceCard({ item }: { item: TrackingData["items"][number] }) {
     item.productSnapshot.packageTags,
     item.productSnapshot.serviceAreaSlug,
   );
-  const packageLine = coverageLabel || item.packageTitle;
-
   return (
-    <article className="rounded-2xl border border-white/15 bg-[#0a0a0a] p-5 sm:p-6">
-      <div className="relative flex flex-col items-center gap-2">
-        <h3
-          className="text-center text-3xl font-bold leading-tight sm:text-4xl"
-          style={{ color: item.accentColor }}
+    <article
+      data-pdf-block
+      className="relative rounded-2xl border border-white/15 bg-[#0a0a0a] p-5 sm:p-6"
+    >
+      {item.workflowFlags.deliveredAt ? (
+        <span className="absolute right-4 top-4 inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-400">
+          <Check className="h-3.5 w-3.5 shrink-0" aria-hidden />
+          Teslim Edildi
+        </span>
+      ) : null}
+
+      <div className="grid grid-cols-2 items-center gap-x-6 gap-y-5 sm:grid-cols-[1.5fr_1fr_1.3fr] sm:px-6">
+        <div
+          className={`col-span-2 min-w-0 sm:col-span-1 ${
+            item.workflowFlags.deliveredAt ? "pt-7 sm:pt-0" : ""
+          }`}
         >
-          {item.serviceAreaTitle}
-        </h3>
-        {packageLine ? (
-          <p
-            className={
-              coverageLabel
-                ? "max-w-md text-center text-sm font-medium leading-snug text-zinc-300 sm:text-base"
-                : "text-xs font-medium uppercase tracking-[0.16em] text-zinc-500"
-            }
+          <h3
+            className="break-words text-3xl font-bold leading-tight sm:text-4xl"
+            style={{ color: item.accentColor }}
           >
-            {packageLine}
+            {item.serviceAreaTitle}
+          </h3>
+          <p className="mt-1 text-2xl font-medium leading-tight text-zinc-400 sm:text-3xl">
+            {shootDateLabel}
           </p>
-        ) : null}
-        <p className="text-sm font-medium text-zinc-400">{shootDateLabel}</p>
-        {item.workflowFlags.deliveredAt ? (
-          <span className="absolute right-0 top-0 inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-400 sm:static sm:px-3 sm:text-xs">
-            <Check className="h-3.5 w-3.5 shrink-0" aria-hidden />
-            Teslim Edildi
-          </span>
-        ) : null}
+        </div>
+        <div className="min-w-0">
+          <p className="text-xs text-zinc-500 sm:text-sm">Paket Türü</p>
+          <p
+            className={`mt-0.5 break-words font-bold leading-snug text-zinc-400 ${
+              coverageLabel ? "text-sm" : "text-base sm:text-lg"
+            }`}
+          >
+            {coverageLabel || upperCaseTr(item.packageTitle) || "—"}
+          </p>
+        </div>
+        <div className="min-w-0">
+          <p className="text-xs text-zinc-500 sm:text-sm">Çekim İçeriği</p>
+          <p className="mt-0.5 break-words text-base font-bold leading-snug text-white sm:text-lg">
+            {upperCaseTr(shootContentLabel)}
+          </p>
+        </div>
       </div>
 
-      <div className="mt-5 space-y-3 border-t border-white/10 pt-5">
-        <div className="-mx-1 rounded-xl bg-white/[0.04] px-3 py-4 sm:px-4">
-          {item.isOutdoor ? (
-            <div className="grid grid-cols-3 gap-x-2 gap-y-3 sm:gap-x-4">
-              <ShootMetaBlock
-                label="Rize'den Çıkış"
-                value={item.departureTime || "—"}
-                size="lg"
-              />
-              <ShootMetaBlock
-                label="Rize'ye Varış"
-                value={item.arrivalTime || "—"}
-                size="lg"
-              />
-              <ShootMetaBlock
-                label="Çekim İçeriği"
-                value={shootContentLabel}
-                size="lg"
-                nowrap
-              />
-            </div>
-          ) : (
-            <div className="grid grid-cols-3 gap-x-2 gap-y-3 sm:gap-x-4">
-              <ShootMetaBlock
-                label="Başlangıç"
-                value={item.startTime || "—"}
-                size="lg"
-              />
-              <ShootMetaBlock
-                label="Bitiş"
-                value={item.endTime || "—"}
-                size="lg"
-              />
-              <ShootMetaBlock
-                label="Çekim İçeriği"
-                value={shootContentLabel}
-                size="lg"
-                nowrap
-              />
-            </div>
-          )}
+      <div className="mt-5 border-t border-white/10 pt-5">
+        <div className="grid grid-cols-2 gap-x-4 gap-y-4 rounded-xl bg-white/[0.04] px-4 py-4 sm:grid-cols-[1fr_1fr_1fr_1.5fr] sm:px-6">
+          <ShootMetaBlock label="Hazır Olma" value={item.readyTime.trim() || "—"} />
+          <ShootMetaBlock
+            label={item.isOutdoor ? "Rize’den Çıkış" : "Başlangıç"}
+            value={(item.isOutdoor ? item.departureTime : item.startTime) || "—"}
+            labelClassName="text-green-500"
+          />
+          <ShootMetaBlock
+            label={item.isOutdoor ? "Rize’ye Varış" : "Bitiş"}
+            value={(item.isOutdoor ? item.arrivalTime : item.endTime) || "—"}
+            labelClassName="text-red-500"
+          />
+          <ShootMetaBlock label="Çekim Yeri" value={locationLabel} />
         </div>
-
-        <p className="text-sm text-zinc-400">
-          <span className="text-zinc-500">Çekim Yeri:</span>{" "}
-          <span className="font-medium text-zinc-300">{locationLabel}</span>
-        </p>
       </div>
 
       {item.workflow ? (
@@ -564,76 +437,144 @@ function ShootServiceCard({ item }: { item: TrackingData["items"][number] }) {
   );
 }
 
+/** Türkçe büyük harf; İngilizce "Prime" noktasız I ile yazılır. */
+function upperCaseTr(value: string): string {
+  return value
+    .replace(/\bprime\b/gi, "PRIME")
+    .toLocaleUpperCase("tr");
+}
+
 function ShootMetaBlock({
   label,
   value,
-  nowrap = false,
-  size = "lg",
-  valueClassName,
+  labelClassName = "text-zinc-500",
 }: {
   label: string;
   value: string;
-  nowrap?: boolean;
-  size?: "lg" | "sm";
-  valueClassName?: string;
+  labelClassName?: string;
 }) {
-  const labelSize =
-    size === "sm"
-      ? "text-[9px] sm:text-[10px] md:text-xs"
-      : "text-[9px] sm:text-[10px] md:text-xs";
-  const defaultValueSize =
-    size === "sm"
-      ? "text-xs sm:text-sm md:text-base"
-      : "text-xs sm:text-sm md:text-base";
-
   return (
     <div className="min-w-0">
-      <p
-        className={`font-medium uppercase leading-snug tracking-wide text-zinc-500 ${labelSize}`}
-      >
-        {label}
+      <p className={`text-[11px] font-medium leading-snug sm:text-xs ${labelClassName}`}>
+        {label.toLocaleUpperCase("tr")}
       </p>
-      <p
-        className={`mt-1 font-semibold leading-snug text-white sm:mt-1.5 ${valueClassName ?? defaultValueSize} ${
-          nowrap ? "truncate" : "break-words"
-        }`}
-      >
+      <p className="mt-0.5 break-words text-base font-bold leading-snug text-zinc-300 sm:text-lg">
         {value}
       </p>
     </div>
   );
 }
 
-function PaymentSummaryCell({
+const CANCELLATION_FEES = [
+  {
+    rate: CANCELLATION_FEE_RATE_WITHIN_30,
+    note: "Rezervasyona 30 günden daha az kalan sürelerde uygulanır.",
+  },
+  {
+    rate: CANCELLATION_FEE_RATE_BEYOND_30,
+    note: "Rezervasyona 30 gün ve daha fazla kalan sürelerde uygulanır.",
+  },
+  {
+    rate: CANCELLATION_FEE_RATE_FORCE_MAJEURE,
+    note: FORCE_MAJEURE_CANCELLATION_NOTE,
+  },
+];
+
+/** 1. satır: toplam, vadeler, kalan bakiye. 2. satır: küçük yazıyla cayma bedelleri. */
+function PaymentPlan({ data }: { data: TrackingData }) {
+  const discount = data.discountEnabled ? data.discountAmount : 0;
+  const payable = data.totalPrice - discount;
+  const paid = data.installments.reduce(
+    (sum, row) => (row.paidAt ? sum + row.amount : sum),
+    0,
+  );
+  const remaining = Math.max(0, payable - paid);
+
+  return (
+    // Hücre çizgileri: 1px boşluklardan görünen zemin rengi.
+    <div
+      data-pdf-block
+      className="mt-5 overflow-hidden rounded-2xl border border-white/15 bg-[#222]"
+    >
+      <div className="flex flex-wrap gap-px">
+        <PaymentCell
+          label="Toplam Fiyat"
+          caption={data.paymentTypeLabel}
+          value={formatPrice(payable)}
+        >
+          {discount > 0 ? (
+            <p className="mt-1 text-[11px] leading-snug text-zinc-400">
+              <span className="line-through">{formatPrice(data.totalPrice)}</span>{" "}
+              <span className="whitespace-nowrap text-emerald-400">
+                −{formatPrice(discount)} indirim
+              </span>
+            </p>
+          ) : null}
+        </PaymentCell>
+        {data.installments.map((row, index) => (
+          <PaymentCell
+            key={index}
+            label={`${data.installments.length > 1 ? `${index + 1}. Vade` : "Vade"} · ${
+              row.paidAt ? "Ödendi" : "Ödenecek"
+            }`}
+            caption={format(new Date(row.paidAt ?? row.dueDate), "d MMMM yyyy", {
+              locale: tr,
+            })}
+            value={formatPrice(row.amount)}
+            valueClassName={row.paidAt ? "text-emerald-400" : "text-red-400"}
+          />
+        ))}
+        <PaymentCell
+          label="Kalan Bakiye"
+          caption={remaining === 0 ? "Ödeme tamamlandı" : undefined}
+          value={formatPrice(remaining)}
+        />
+      </div>
+
+      <div className="mt-px grid grid-cols-1 gap-px sm:grid-cols-3">
+        {CANCELLATION_FEES.map((fee) => (
+          <div key={fee.rate} className="bg-[#0a0a0a] px-4 py-2.5 sm:px-5">
+            <p className="text-[11px] text-zinc-500">
+              Cayma Bedeli %{Math.round(fee.rate * 100)}:{" "}
+              <span className="font-medium text-zinc-300">
+                {formatPrice(
+                  calculateCancellationFeeAtRate(data.totalPrice, fee.rate),
+                )}
+              </span>
+            </p>
+            <p className="mt-0.5 text-[9px] leading-snug text-zinc-600">
+              {fee.note}
+            </p>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function PaymentCell({
   label,
+  caption,
   value,
-  sublabel,
-  sublabelMuted = false,
-  className = "",
+  valueClassName = "text-white",
+  children,
 }: {
   label: string;
+  caption?: string;
   value: string;
-  sublabel?: string;
-  sublabelMuted?: boolean;
-  className?: string;
+  valueClassName?: string;
+  children?: React.ReactNode;
 }) {
   return (
-    <div
-      className={`border-b border-white/10 px-4 py-4 last:border-b-0 sm:px-5 md:border-b-0 md:border-r md:last:border-r-0 ${className}`}
-    >
+    <div className="min-w-0 flex-1 basis-[calc(50%-1px)] bg-[#0a0a0a] px-4 py-4 sm:basis-[7.5rem]">
       <p className="text-xs text-zinc-500">{label}</p>
-      <p className="mt-2 text-lg font-semibold text-white sm:text-xl">{value}</p>
-      {sublabel ? (
-        <p
-          className={`mt-1 leading-snug ${
-            sublabelMuted
-              ? "text-[10px] text-zinc-500"
-              : "text-xs text-zinc-400"
-          }`}
-        >
-          {sublabel}
-        </p>
-      ) : null}
+      <p className="mt-1 min-h-4 text-[11px] leading-4 text-zinc-400">
+        {caption}
+      </p>
+      <p className={`mt-2 text-lg font-semibold sm:text-xl ${valueClassName}`}>
+        {value}
+      </p>
+      {children}
     </div>
   );
 }

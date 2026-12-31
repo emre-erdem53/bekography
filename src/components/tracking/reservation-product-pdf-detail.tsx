@@ -27,9 +27,9 @@ export function ReservationProductPdfDetail({
   const heroVideoUrl = heroImageUrl ? null : resolveHeroVideoUrl(product);
 
   return (
-    <article className="rounded-2xl border border-white/15 bg-[#0a0a0a] p-5 sm:p-6">
+    <article data-pdf-block className="rounded-2xl border border-white/15 bg-[#0a0a0a] p-5 sm:p-6">
       {heroImageUrl ? (
-        <div className="relative aspect-square w-full overflow-hidden rounded-3xl bg-[#111]">
+        <div data-pdf-hero className="relative aspect-square w-full overflow-hidden rounded-3xl bg-[#111]">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={heroImageUrl}
@@ -41,7 +41,7 @@ export function ReservationProductPdfDetail({
           />
         </div>
       ) : heroVideoUrl ? (
-        <div className="relative aspect-square w-full overflow-hidden rounded-3xl bg-[#111]">
+        <div data-pdf-hero className="relative aspect-square w-full overflow-hidden rounded-3xl bg-[#111]">
           <video
             src={heroVideoUrl}
             muted
