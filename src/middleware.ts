@@ -8,20 +8,18 @@ import {
 export default auth((request) => {
   const { pathname } = request.nextUrl;
 
-  if (pathname === "/maintenance" && !isMaintenanceModeEnabled()) {
-    return NextResponse.redirect(new URL("/", request.url));
-  }
-
-  if (isMaintenanceModeEnabled()) {
-    const isAdmin = !!request.auth?.user;
-
-    if (
-      !isAdmin &&
-      !isMaintenanceBypassPath(pathname) &&
-      pathname !== "/maintenance"
-    ) {
-      return NextResponse.rewrite(new URL("/maintenance", request.url));
+  if (
+    isMaintenanceModeEnabled() &&
+    !request.auth?.user &&
+    !isMaintenanceBypassPath(pathname)
+  ) {
+    if (pathname.startsWith("/api/")) {
+      return NextResponse.json(
+        { error: "Sitemiz şu anda bakımda. Lütfen daha sonra tekrar deneyin." },
+        { status: 503, headers: { "Retry-After": "3600" } },
+      );
     }
+    return NextResponse.rewrite(new URL("/maintenance", request.url));
   }
 
   return NextResponse.next();
