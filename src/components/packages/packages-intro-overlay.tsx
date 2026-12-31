@@ -1,13 +1,17 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import { BekographyBrand } from "@/components/bekography-brand";
 import {
+  PACKAGES_INTRO_POSTER,
   PACKAGES_TAGLINE,
   packagesIntroVideoUrl,
 } from "@/lib/packages-campaigns";
+
+const VIDEO_CHECK_MS = 5000;
+const MAX_VIDEO_RETRIES = 3;
 
 type PackagesIntroOverlayProps = {
   phase: "intro" | "exiting";
@@ -24,6 +28,7 @@ export function PackagesIntroOverlay({
   const exitStartedRef = useRef(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const videoSrc = packagesIntroVideoUrl();
+  const [videoVisible, setVideoVisible] = useState(false);
 
   useEffect(() => {
     if (isExiting) exitStartedRef.current = true;
@@ -38,29 +43,61 @@ export function PackagesIntroOverlay({
       return;
     }
 
-    video.loop = true;
+    // Safari sessiz otomatik oynatma için özelliği öğenin kendisinde arar.
+    video.muted = true;
+    video.defaultMuted = true;
+
     const play = () => {
-      void video.play().catch(() => {
-        // Autoplay policies may block; muted + playsInline usually allows it.
-      });
+      if (video.paused) void video.play().catch(() => undefined);
+    };
+    const showVideo = () => setVideoVisible(true);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") play();
     };
 
-    const restart = () => {
-      try {
-        video.currentTime = 0;
-      } catch {
-        // ignore seek errors
+    // Yükleme takılırsa birkaç kez baştan dene; bu sırada kapak görünür.
+    let retries = 0;
+    let lastTime = -1;
+    let receivedData = false;
+    const onProgress = () => {
+      receivedData = true;
+    };
+    const watchdog = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      if (video.currentTime !== lastTime) {
+        lastTime = video.currentTime;
+        return;
+      }
+      // Yavaş ama ilerleyen indirme baştan başlatılmaz.
+      const stuck =
+        video.error !== null || (video.readyState < 2 && !receivedData);
+      receivedData = false;
+      if (stuck && retries < MAX_VIDEO_RETRIES) {
+        retries += 1;
+        video.load();
       }
       play();
-    };
+    }, VIDEO_CHECK_MS);
 
-    video.addEventListener("ended", restart);
+    video.addEventListener("progress", onProgress);
+    video.addEventListener("canplay", play);
+    video.addEventListener("timeupdate", showVideo);
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("pageshow", play);
+    // Düşük Güç Modu otomatik oynatmayı engeller; ilk dokunuşta başlat.
+    window.addEventListener("touchend", play, { passive: true });
     play();
 
     return () => {
-      video.removeEventListener("ended", restart);
+      window.clearInterval(watchdog);
+      video.removeEventListener("progress", onProgress);
+      video.removeEventListener("canplay", play);
+      video.removeEventListener("timeupdate", showVideo);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("pageshow", play);
+      window.removeEventListener("touchend", play);
     };
-  }, [isExiting, videoSrc]);
+  }, [isExiting]);
 
   return (
     <motion.div
@@ -75,9 +112,18 @@ export function PackagesIntroOverlay({
       }}
       aria-hidden={isExiting}
     >
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={PACKAGES_INTRO_POSTER}
+        alt=""
+        fetchPriority="high"
+        className="absolute inset-0 h-full w-full object-cover"
+      />
       <video
         ref={videoRef}
-        className="absolute inset-0 h-full w-full object-cover"
+        className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-500 ${
+          videoVisible ? "opacity-100" : "opacity-0"
+        }`}
         src={videoSrc}
         autoPlay
         muted

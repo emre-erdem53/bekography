@@ -20,7 +20,11 @@ function preloadImageSrc(src: string): Promise<void> {
   });
 }
 
-function preloadVideoSrc(src: string, poster?: string): Promise<void> {
+function preloadVideoSrc(
+  src: string,
+  poster?: string,
+  signal?: AbortSignal,
+): Promise<void> {
   const tasks: Promise<void>[] = [];
   if (poster) {
     tasks.push(preloadImageSrc(poster));
@@ -46,6 +50,8 @@ function preloadVideoSrc(src: string, poster?: string): Promise<void> {
       video.addEventListener("canplaythrough", finish, { once: true });
       video.addEventListener("error", finish, { once: true });
       window.setTimeout(finish, 25_000);
+      // Sayfadan çıkılınca indirme kesilsin, yeni sayfanın videosunu bekletmesin.
+      signal?.addEventListener("abort", finish, { once: true });
 
       video.src = src;
       video.load();
@@ -55,9 +61,12 @@ function preloadVideoSrc(src: string, poster?: string): Promise<void> {
   return Promise.all(tasks).then(() => undefined);
 }
 
-export function preloadExploreMediaItem(item: ExploreMediaItem): Promise<void> {
+export function preloadExploreMediaItem(
+  item: ExploreMediaItem,
+  signal?: AbortSignal,
+): Promise<void> {
   if (item.type === "video") {
-    return preloadVideoSrc(item.src, item.poster);
+    return preloadVideoSrc(item.src, item.poster, signal);
   }
   return preloadImageSrc(item.src);
 }
@@ -67,11 +76,14 @@ export async function preloadExploreBatch(
   items: ExploreMediaItem[],
   fromIndex: number,
   toIndex: number,
+  signal?: AbortSignal,
 ): Promise<void> {
   const slice = items.slice(fromIndex, toIndex);
-  if (slice.length === 0) return;
+  if (slice.length === 0 || signal?.aborted) return;
 
-  const preloadAll = Promise.all(slice.map(preloadExploreMediaItem));
+  const preloadAll = Promise.all(
+    slice.map((item) => preloadExploreMediaItem(item, signal)),
+  );
   const timeout = new Promise<void>((resolve) => {
     window.setTimeout(resolve, BATCH_TIMEOUT_MS);
   });

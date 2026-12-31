@@ -92,6 +92,7 @@ export function HomeExploreCarousel({
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
   const readyCountRef = useRef(readyCount);
   const isLoadingRef = useRef(false);
+  const preloadAbortRef = useRef<AbortController | null>(null);
   const hasUserScrolledRef = useRef(false);
   const canLoadMoreRef = useRef(false);
   const lastScrollYRef = useRef(0);
@@ -125,6 +126,8 @@ export function HomeExploreCarousel({
 
   useEffect(() => {
     let cancelled = false;
+    const preload = new AbortController();
+    preloadAbortRef.current = preload;
     hasUserScrolledRef.current = false;
     canLoadMoreRef.current = false;
     lastScrollYRef.current = 0;
@@ -144,7 +147,7 @@ export function HomeExploreCarousel({
       }
 
       const target = getInitialExploreVisibleCount(items);
-      await preloadExploreBatch(items, 0, target);
+      await preloadExploreBatch(items, 0, target, preload.signal);
 
       if (cancelled) return;
       setReadyCount(target);
@@ -156,6 +159,7 @@ export function HomeExploreCarousel({
     void bootstrapFeed();
     return () => {
       cancelled = true;
+      preload.abort();
     };
   }, [items, feedKey, onBootstrapComplete]);
 
@@ -191,7 +195,9 @@ export function HomeExploreCarousel({
     isLoadingRef.current = true;
     setIsLoadingMore(true);
     try {
-      await preloadExploreBatch(media, current, next);
+      const signal = preloadAbortRef.current?.signal;
+      await preloadExploreBatch(media, current, next, signal);
+      if (signal?.aborted) return;
       setReadyCount(next);
     } finally {
       isLoadingRef.current = false;

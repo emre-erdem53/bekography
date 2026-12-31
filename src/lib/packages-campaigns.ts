@@ -6,6 +6,9 @@ export const PACKAGES_TAGLINE =
 
 export const PACKAGES_INTRO_VIDEO_PATH = "site/packages-intro.mp4";
 
+/** Video gelene kadar (veya hiç oynayamazsa) görünen ilk sahne. */
+export const PACKAGES_INTRO_POSTER = "/packages-intro-poster.jpg";
+
 export function packagesIntroVideoUrl(): string {
   const base = resolveBlobSharedBase(process.env.NEXT_PUBLIC_BLOB_BASE_URL);
   return `${base}/${PACKAGES_INTRO_VIDEO_PATH}`;
