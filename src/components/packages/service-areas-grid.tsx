@@ -84,10 +84,12 @@ export function ServiceAreasGrid({
                 )
               }
               aria-expanded={isOpen}
-              className="group flex min-h-12 w-full min-w-0 items-center gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-[#111] active:bg-[#141414] sm:min-h-14 sm:gap-4 sm:px-5 sm:py-3"
+              className="group flex min-h-12 w-full min-w-0 items-center gap-3 py-2.5 pl-2.5 pr-3.5 text-left transition-colors hover:bg-[#111] active:bg-[#141414] sm:min-h-14 sm:gap-4 sm:py-3 sm:pl-3 sm:pr-5"
             >
+              {/* Küçük ikonda aynı köşe değeri daha yuvarlak görünür; 10px,
+                  kartın 16px köşesiyle aynı oranı verir. */}
               <span
-                className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-2xl sm:h-14 sm:w-14"
+                className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-[10px] sm:h-14 sm:w-14"
                 style={
                   usesPhotoIcon
                     ? undefined
@@ -98,7 +100,7 @@ export function ServiceAreasGrid({
                   iconKey={serviceArea.iconKey}
                   className={
                     usesPhotoIcon
-                      ? "h-full w-full rounded-2xl object-cover"
+                      ? "h-full w-full object-cover"
                       : "h-8 w-8 sm:h-9 sm:w-9"
                   }
                   style={{ color: serviceArea.accentColor }}
