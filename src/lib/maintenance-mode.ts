@@ -2,10 +2,10 @@ export const DEFAULT_MAINTENANCE_MESSAGE =
   "Bekography yeni paketler ve hizmetleriyle yenileniyor.";
 
 /**
- * Planlı bakım: Türkiye saatiyle 1 Ocak 2027 00:01'de kendiliğinden başlar ve
- * elle kaldırılana kadar sürer. Kaldırmak için değeri `null` yapıp yayınlayın.
+ * Planlı bakımın başlangıcı, ör. "2027-01-01T00:01:00+03:00". Saat gelince
+ * kendiliğinden başlar ve değer `null` yapılıp yayınlanana kadar sürer.
  */
-export const MAINTENANCE_STARTS_AT: string | null = "2027-01-01T00:01:00+03:00";
+export const MAINTENANCE_STARTS_AT: string | null = null;
 
 function parseMaintenanceFlag(value: string | undefined) {
   const normalized = value?.trim().replace(/^["']|["']$/g, "").toLowerCase();
